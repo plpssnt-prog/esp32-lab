@@ -1,6 +1,8 @@
 // Widget del pannello di controllo. Ogni widget invia comandi con send(id, valore)
 // e si aggiorna con i valori della scheda (messaggi {t:'k', k:chiave, v:valore}).
 
+import { buildScan3d } from './scan3d.js';
+
 const h = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -255,6 +257,9 @@ export function buildPanel(panel, ctx) {
         );
         break;
       }
+      case 'scan3d':
+        el = buildScan3d(w, ctx, on, cleanups);
+        break;
       default:
         el = card(w, '(widget sconosciuto: ' + w.type + ')');
     }

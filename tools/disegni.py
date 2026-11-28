@@ -1104,6 +1104,34 @@ def d_cucina():
     c.setStrokeColor(ORANGE); c.setLineWidth(2); c.circle(*P['CAM'], 16, stroke=1, fill=0)
 
 
+@disegno
+def d_scanner3d():
+    P = breakout(BX, BY, usati=('41', '40', '39', '38', '42', '21', '47'), alim=True)
+    # motore passo-passo con ULN2003 (in alto a sinistra)
+    m = modulo(40, 330, 150, 90, 'ULN2003', ['IN1', 'IN2', 'IN3', 'IN4', '+', '–'], '#15803d', step=16)
+    for i in range(4):
+        c.setFillColor(HexColor('#ef4444')); c.circle(60 + i * 12, 405, 3, stroke=0, fill=1)
+    c.setFillColor(HexColor('#c0c4cc')); c.circle(115, 470, 30, stroke=0, fill=1)
+    c.setFillColor(HexColor('#6b7280')); c.circle(115, 470, 5, stroke=0, fill=1)
+    text(115, 508, '28BYJ-48 (fa girare il disco)', 7, 'SB', GREY, 'c')
+    filo(P['S', '41'], m['IN1'], BLUEW, 'r', 'd', 40, 120)
+    filo(P['S', '40'], m['IN2'], GREEN, 'r', 'd', 55, 130)
+    filo(P['S', '39'], m['IN3'], VIOLA, 'r', 'd', 70, 140)
+    filo(P['S', '38'], m['IN4'], CYAN, 'r', 'd', 85, 150)
+    filo(P['V', '19'], m['+'], RED, 'r', 'd', 100, 170)
+    filo(P['G', '20'], m['–'], BLK, 'r', 'd', 115, 180)
+    # servo per l'inclinazione con il sensore laser sopra
+    servo_spinotto(P, '42', 430, 300)
+    v = modulo(380, 420, 90, 46, 'VL53L1X', ['VIN', 'GND', 'SCL', 'SDA'], '#7c3aed', step=14)
+    text(425, 478, 'sensore laser sulla squadretta del servo', 6.5, 'S', GREY, 'c')
+    filo(P['3V3'][2], v['VIN'], RED, 'r', 'd', 60, 150)
+    filo(P['G', '21'], v['GND'], BLK, 'r', 'd', 120, 120)
+    filo(P['S', '47'], v['SCL'], GREEN, 'r', 'd', 140, 130)
+    filo(P['S', '21'], v['SDA'], BLUEW, 'r', 'd', 160, 125)
+    c.setStrokeColor(ORANGE); c.setLineWidth(2); c.circle(*P['CAM'], 16, stroke=1, fill=0)
+    etichetta(P['CAM'][0], P['CAM'][1] + 22, 'fotocamera', ORANGE, 'c', 7)
+
+
 def disegna(pid, top, bottom, x0=40, width=515):
     """Disegna il progetto nel riquadro; True se esiste un disegno dedicato."""
     fn = D.get(pid)

@@ -1,6 +1,6 @@
 # ESP32 Lab
 
-PWA (tema chiaro, in italiano) con **38 progetti MicroPython** per ESP32-S3, dal LED che lampeggia alla macchinina con telecamera, alla domotica (clima, antifurto, luci, telecomando IR, fughe di acqua e gas, cucina sicura con orologio, gas, fornello e telecamera, anche a batteria) e all’irrigazione del terrazzo a energia solare. Dal telefono scegli il progetto, vedi componenti e collegamenti, carichi il codice sulla scheda (Bluetooth o USB) e lo comandi dal pannello di controllo.
+PWA (tema chiaro, in italiano) con **39 progetti MicroPython** per ESP32-S3, dal LED che lampeggia alla macchinina con telecamera, alla domotica (clima, antifurto, luci, telecomando IR, fughe di acqua e gas, cucina sicura con orologio, gas, fornello e telecamera, anche a batteria) all’irrigazione del terrazzo a energia solare e allo scanner 3D di stanze e oggetti. Dal telefono scegli il progetto, vedi componenti e collegamenti, carichi il codice sulla scheda (Bluetooth o USB) e lo comandi dal pannello di controllo.
 
 Scheda di riferimento: **Freenove ESP32-S3 WROOM CAM** (N8R8, fotocamera OV2640/OV3660), con i componenti del kit Elegoo UNO R3 Super Starter più alcuni componenti consigliati.
 
@@ -72,7 +72,7 @@ wrangler.jsonc                   configurazione Worker, binding RELAY e migrazio
 
 1. Crea `public/board/projects/nome.py` con `async def main(lab)`.
 2. Aggiungi la voce in `public/js/projects.js` (`PROJECTS`): livello, componenti, collegamenti, note, widget del pannello.
-3. Widget disponibili: `toggle`, `slider`, `button`, `buttons`, `color`, `text`, `value`, `led`, `chart`, `pad`, `joystick`, `piano`, `matrix`, `radar`, `web`.
+3. Widget disponibili: `toggle`, `slider`, `button`, `buttons`, `color`, `text`, `value`, `led`, `chart`, `pad`, `joystick`, `piano`, `matrix`, `radar`, `web`, `camera`, `scan3d` (nuvola di punti 3D, `public/js/scan3d.js`).
 4. Se aggiungi file, aggiornali nell'elenco `SHELL` di `sw.js` e incrementa `VERSION`.
 
 ## Disegni e PDF
@@ -83,9 +83,14 @@ wrangler.jsonc                   configurazione Worker, binding RELAY e migrazio
   ```
   python3 tools/guide.py
   ```
-  cd public && python3 -m http.server 8765 &
-  python3 tools/make_pdfs.py
-  ```
+
+## Scanner 3D
+
+Progetto `x_scanner3d.py` (livello 8): motore 28BYJ-48 (GPIO41/40/39/38) per i 360°, servo (GPIO42) per l’inclinazione, laser VL53L1X in I2C (SDA 21, SCL 47), fotocamera per i colori.
+
+- La scheda manda `scan` (`{modo, passo, R, hs, n}` all’inizio, `{fine, punti}` alla fine) e `p3d`: una colonna alla volta, `[az×10, el×10, mm, 0xRRGGBB | -1]`.
+- Il widget `scan3d` calcola x, y, z (stanza: coordinate sferiche; oggetto: sensore fermo a distanza R e altezza hs dal piatto, punti ruotati indietro dell’angolo del piatto), li mostra con un visore WebGL senza librerie ed esporta PLY e OBJ con i colori. L’ultima scansione resta anche nel telefono (`localStorage`).
+- Archivio online nel Durable Object della scheda: `GET /api/scans`, `POST /api/scan` (JSON `{name, modo, passo, R, hs, pts}`), `GET /api/scan?id=`, `POST /api/scan/del {id}`; massimo 20 scansioni, salvate a pezzi da 100 kB.
 
 ## Pubblicazione
 

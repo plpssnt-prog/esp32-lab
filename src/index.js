@@ -175,11 +175,52 @@ export class Relay extends DurableObject {
       return json({ persone: await this.tgChats() });
     }
 
+    // ---- scansioni 3D salvate online (progetto «Scanner 3D»): al massimo 20 per scheda
+    if (url.pathname === '/api/scans') return json({ scans: await this.scanIndice() });
+    if (url.pathname === '/api/scan' && req.method === 'POST') {
+      const testo = await req.text();
+      if (testo.length > 4000000) return json({ error: 'scansione troppo grande' }, 413);
+      let d;
+      try { d = JSON.parse(testo); } catch (e) { return json({ error: 'dati non validi' }, 400); }
+      if (!Array.isArray(d.pts) || d.pts.length % 4) return json({ error: 'punti mancanti' }, 400);
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const CH = 100000;                 // a pezzi: ogni valore dello storage resta piccolo
+      const pezzi = Math.ceil(testo.length / CH);
+      const scrivi = {};
+      for (let i = 0; i < pezzi; i++) scrivi['s:' + id + ':' + i] = testo.slice(i * CH, (i + 1) * CH);
+      await this.ctx.storage.put(scrivi);
+      const voce = { id, pezzi, name: String(d.name || 'Scansione').slice(0, 60), ts: Date.now(), n: d.pts.length / 4, modo: d.modo === 'oggetto' ? 'oggetto' : 'stanza' };
+      const indice = [voce, ...(await this.scanIndice())];
+      for (const vecchia of indice.splice(20)) await this.scanCancella(vecchia);
+      await this.ctx.storage.put('scans', indice);
+      return json({ ok: true, id, scans: indice });
+    }
+    if (url.pathname === '/api/scan') {
+      const voce = (await this.scanIndice()).find((s) => s.id === url.searchParams.get('id'));
+      if (!voce) return json({ error: 'scansione non trovata' }, 404);
+      const nomi = Array.from({ length: voce.pezzi }, (_, i) => 's:' + voce.id + ':' + i);
+      const pezzi = await this.ctx.storage.get(nomi);
+      return new Response(nomi.map((n) => pezzi.get(n) || '').join(''), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    }
+    if (url.pathname === '/api/scan/del' && req.method === 'POST') {
+      const { id } = await req.json().catch(() => ({}));
+      const indice = await this.scanIndice();
+      const voce = indice.find((s) => s.id === id);
+      if (voce) { await this.scanCancella(voce); await this.ctx.storage.put('scans', indice.filter((s) => s !== voce)); }
+      return json({ ok: true, scans: await this.scanIndice() });
+    }
+
     if (url.pathname === '/api/stato') return json({ board: this.boards().length > 0, apps: this.ctx.getWebSockets('app').length });
     return json({ error: 'non trovato' }, 404);
   }
 
   async tgChats() { return (await this.ctx.storage.get('tgchats')) || []; }
+
+  async scanIndice() { return (await this.ctx.storage.get('scans')) || []; }
+
+  async scanCancella(voce) {
+    await this.ctx.storage.delete(Array.from({ length: voce.pezzi }, (_, i) => 's:' + voce.id + ':' + i));
+  }
 
   // «veglia»: la scheda a batteria si fa sentire ogni tot minuti; se smette, avviso tutti
   async contatto() {
