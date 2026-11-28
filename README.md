@@ -83,9 +83,6 @@ wrangler.jsonc                   configurazione Worker, binding RELAY e migrazio
   ```
   python3 tools/guide.py
   ```
-  cd public && python3 -m http.server 8765 &
-  python3 tools/make_pdfs.py
-  ```
 
 ## Scanner 3D
 
