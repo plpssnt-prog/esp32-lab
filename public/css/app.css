@@ -74,7 +74,7 @@ input[type=color]{width:56px;height:40px;border:1px solid var(--line);border-rad
 .w{background:#f9fafb;border:1px solid var(--line);border-radius:12px;padding:12px}
 .w-label{font-size:.9rem;color:#374151;margin-bottom:6px}
 .w-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer}
-.w-chart,.w-radar,.w-matrix,.w-joystick,.w-pad,.w-piano{grid-column:1/-1}
+.w-chart,.w-radar,.w-scan3d,.w-matrix,.w-joystick,.w-pad,.w-piano{grid-column:1/-1}
 .w canvas{width:100%;height:auto;display:block}
 .val{font-size:1.3rem;font-weight:700}.val.big{font-size:2.1rem}
 .dot{width:20px;height:20px;border-radius:50%;background:#d1d5db;box-shadow:inset 0 0 0 2px #fff}
@@ -171,3 +171,10 @@ h2.sez{font-size:1rem;color:var(--muted);margin:22px 4px 4px}
 .notif h3{font-size:1rem;margin:.6rem 0 .2rem}
 .tg-lista{padding-left:1.1rem;margin:.4rem 0}.tg-lista li{margin:.3rem 0}
 .notif input[readonly]{width:100%;margin:.3rem 0}
+
+.w canvas.scan3d-canvas{display:block;width:100%;height:min(62vh,440px);border-radius:10px;background:#f8fafc;border:1px solid var(--line);touch-action:none;cursor:grab}
+.w-scan3d .row input{flex:1;min-width:0}
+.scan3d-lista{margin-top:8px;display:grid;gap:6px}
+.scan3d-voce{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.scan3d-voce small{color:var(--muted)}
+.scan3d-voce .btn-row{margin-top:0}
