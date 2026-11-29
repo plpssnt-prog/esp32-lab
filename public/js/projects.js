@@ -93,6 +93,7 @@ export const PARTS = {
   tp4056: { name: 'Modulo di ricarica TP4056 USB-C con protezione', src: 'acquisto', note: 'Quello con 6 piastrine (B+, B−, OUT+, OUT−): ha la protezione della batteria' },
   buckboost: { name: 'Modulo buck-boost a 3,3 V (TPS63020 o TPS63802)', src: 'acquisto', note: 'Tiene 3,3 V fissi da 4,2 V fino a 2,8 V di batteria, con un consumo minimo a vuoto' },
   vl53l1x: { name: 'Sensore laser di distanza VL53L1X (modulo I2C con regolatore, es. GY-53L1 o CJVL53L1X)', src: 'acquisto', note: 'Circa 10–15 €. Misura fino a ~4 m con un fascio stretto. Prendi il VL53L1X, non il VL53L0X (arriva a 1–2 m), e un modulo con il pin VIN' },
+  ov5640: { name: 'Fotocamera OV5640 5 MP per ESP32, connettore 24 pin DVP, fuoco fisso, obiettivo 66–72°', src: 'consigliato', note: 'Sostituisce la GC0308 (0,3 MP): foto più nitide e colori migliori per la ricostruzione con l’AI. Prendi la versione a fuoco fisso (non «AF»), con obiettivo normale: niente grandangolo 120°/160°. Cavo corto (21 mm)' },
   lazysusan: { name: 'Base girevole: cuscinetto «lazy susan» da 10–15 cm + disco rigido (compensato o forex)', src: 'acquisto', note: 'Il cuscinetto regge il peso, il motore passo-passo fa solo girare. Serve anche un mozzo o una flangia per l’albero da 5 mm del 28BYJ-48' },
 };
 
@@ -825,9 +826,9 @@ export const PROJECTS = [
   // ---------------- LIVELLO 8 ----------------
   {
     id: 'scanner3d', level: 8, title: 'Scanner 3D: stanza e oggetti', time: '2–3 ore', file: 'x_scanner3d.py', cam: true, buy: true,
-    summary: 'La scheda gira da sola con il motore passo-passo, un laser misura le distanze punto per punto e la fotocamera dà i colori: il telefono ricostruisce la stanza (o un oggetto sul piatto girevole) in 3D, da ruotare col dito, esportare in PLY/OBJ e salvare online.',
-    learn: ['Coordinate sferiche: da angoli e distanza a punti x, y, z', 'Sensore laser a tempo di volo (VL53L1X) su I2C', 'Coordinare due motori e un sensore in una scansione', 'Colorare i punti con la fotocamera', 'Nuvole di punti: vederle in 3D ed esportarle'],
-    parts: ['board', 'breakout', 'vl53l1x', 'stepper', 'servo', 'lazysusan', 'wires'],
+    summary: 'La scheda gira da sola con il motore passo-passo, un laser misura le distanze punto per punto e la fotocamera dà i colori e le foto: il telefono ricostruisce la stanza (o un oggetto sul piatto girevole) in 3D, da ruotare col dito, esportare in PLY/OBJ e salvare online. Con «Ricostruzione densa (AI)» un modello che gira nel telefono trasforma ogni foto in migliaia di punti, messi in scala con le misure del laser.',
+    learn: ['Coordinate sferiche: da angoli e distanza a punti x, y, z', 'Sensore laser a tempo di volo (VL53L1X) su I2C', 'Coordinare due motori e un sensore in una scansione', 'Colorare i punti con la fotocamera', 'Nuvole di punti: vederle in 3D ed esportarle', 'AI nel browser: profondità da una sola foto, tarata con il laser'],
+    parts: ['board', 'breakout', 'vl53l1x', 'stepper', 'servo', 'lazysusan', 'wires', 'ov5640'],
     wiring: [
       ['ULN2003 IN1', 'GPIO41', '#2563eb'], ['ULN2003 IN2', 'GPIO40', '#16a34a'],
       ['ULN2003 IN3', 'GPIO39', '#9333ea'], ['ULN2003 IN4', 'GPIO38', '#0891b2'],
@@ -843,6 +844,8 @@ export const PROJECTS = [
       'Lascia i cavi morbidi: la scansione fa un giro intero e poi torna indietro, così non si attorcigliano.',
       'È un sensore a un solo punto: la stanza viene bene a grandi linee (pareti, mobili, porte); per gli oggetti va bene da circa 10 cm in su, i dettagli piccoli non si vedono.',
       'Superfici nere, a specchio o vetri danno pochi punti; la luce del sole diretta disturba il laser.',
+      'Ricostruzione con l’AI: durante la scansione la scheda manda una foto ogni 30°; a scansione finita premi «Ricostruzione densa (AI)». La prima volta il telefono scarica il modello (circa 25–50 MB, serve Internet), poi resta in memoria. Il campo visivo vero della fotocamera e il verso di rotazione li trova da solo confrontando le foto con il laser.',
+      'L’AI «indovina» la forma dalle foto: è precisa dove ci sono punti del laser vicini, meno su vetri, specchi e zone uniformi. Il bottone «Mostra: solo laser» fa vedere solo le misure vere.',
     ],
     panel: [
       { type: 'scan3d', key: 'p3d', label: 'Ricostruzione 3D' },
@@ -860,6 +863,8 @@ export const PROJECTS = [
       { type: 'slider', id: 'h_sensore', label: 'Oggetto: altezza del sensore sopra il piatto', min: 2, max: 30, value: 8, unit: 'cm' },
       { type: 'slider', id: 'h_oggetto', label: 'Oggetto: altezza dell’oggetto', min: 3, max: 30, value: 15, unit: 'cm' },
       { type: 'toggle', id: 'colori', label: 'Colori dalla fotocamera', value: true },
+      { type: 'toggle', id: 'foto_ai', label: 'Foto per la ricostruzione con AI (una ogni 30°)', value: true },
+      { type: 'slider', id: 'fov', label: 'Campo visivo verticale della fotocamera', min: 24, max: 90, step: 2, value: 42, unit: '°' },
       { type: 'toggle', id: 'capovolta', label: 'Fotocamera montata capovolta', value: false },
     ],
   },
