@@ -1,21 +1,25 @@
 // Widget «scan3d»: nuvola di punti 3D del progetto Scanner 3D.
 // Riceve dalla scheda: 'scan' {modo, passo, R, hs, n, id} all'inizio e {fine, punti} alla fine,
-// 'p3d' [[az*10, el*10, mm, 0xRRGGBB | -1], ...] una colonna alla volta, 'progresso' (%).
+// 'p3d' [[az*10, el*10, mm, 0xRRGGBB | -1], ...] una colonna alla volta, 'progresso' (%),
+// 'foto3d' {i, az, k, n, d} foto JPEG a pezzi (base64) per la ricostruzione densa con l'AI (scan3d-ai.js).
 // La trasformazione in 3D si fa qui; visore WebGL senza librerie, export PLY/OBJ, archivio online.
 import { h } from './widgets.js';
 import { isApp } from './native.js';
+import { densa } from './scan3d-ai.js';
 
 const LOCALE = 'scan3d-ultima';
-let corrente = null;               // { meta, raw: [az10, el10, mm, rgb, ...], nome, fonte }
+let corrente = null;               // { meta, raw: [az10, el10, mm, rgb, ...], foto: [{az, b64}], nome, fonte, ai }
 
-const vuota = (meta = { modo: 'stanza', passo: 5, R: 200, hs: 80 }) => ({ meta, raw: [], nome: '', fonte: 'scheda' });
+const vuota = (meta = { modo: 'stanza', passo: 5, R: 200, hs: 80 }) => ({ meta, raw: [], foto: [], nome: '', fonte: 'scheda', ai: null });
 
 function leggiLocale() {
   try { const s = JSON.parse(localStorage.getItem(LOCALE)); if (s && Array.isArray(s.raw)) return s; } catch (e) { /* */ }
   return null;
 }
 function salvaLocale(s) {
-  try { localStorage.setItem(LOCALE, JSON.stringify(s)); } catch (e) { /* spazio pieno: pazienza */ }
+  const { ai, ...resto } = s;            // la nuvola AI si ricalcola dalle foto
+  try { localStorage.setItem(LOCALE, JSON.stringify(resto)); return; } catch (e) { /* troppo grande */ }
+  try { localStorage.setItem(LOCALE, JSON.stringify({ ...resto, foto: [] })); } catch (e) { /* spazio pieno: pazienza */ }
 }
 
 // ---------------------------------------------------------------- geometria
@@ -258,7 +262,9 @@ export function buildScan3d(w, ctx, on, cleanups) {
   const barra = h('div', { class: 'bar', hidden: '' }, h('div'));
   const lista = h('div', { class: 'scan3d-lista', hidden: '' });
   const nome = h('input', { type: 'text', placeholder: 'Nome della scansione', maxlength: 60 });
-  let modoColori = 'foto', specchio = false, nv = null, col = null, lim = null, timer = null, inquadrata = false;
+  let modoColori = 'foto', specchio = false, nv = null, col = null, lim = null, timer = null, inquadrata = false, conAI = true, occupato = false;
+  const pezzi = new Map();          // foto in arrivo: i -> {az, n, parti}
+  const statoAI = h('p', { class: 'hint' }, '');
 
   let v = null;
   try { v = visore(canvas); } catch (e) { info.textContent = 'Errore WebGL: ' + e.message; }
@@ -268,9 +274,22 @@ export function buildScan3d(w, ctx, on, cleanups) {
     nv = nuvola(corrente, specchio);
     lim = limiti(nv.pos);
     col = colori(nv, modoColori, lim);
+    const ai = conAI && corrente.ai;
+    if (ai && ai.n) {                      // unisco i punti dell'AI a quelli del laser
+      const p = new Float32Array((nv.n + ai.n) * 3), c = new Float32Array((nv.n + ai.n) * 3);
+      p.set(nv.pos); c.set(col);
+      const q = ai.pos.slice();
+      if (specchio) for (let i = 0; i < q.length; i += 3) q[i] = -q[i];
+      p.set(q, nv.n * 3);
+      const ca = modoColori === 'altezza' ? colori({ n: ai.n, pos: q, rgb: new Float32Array(ai.n * 3).fill(-1) }, 'altezza', lim) : ai.col;
+      c.set(ca, nv.n * 3);
+      nv = { pos: p, rgb: c, n: nv.n + ai.n, oggetto: nv.oggetto };
+      col = c;
+    }
     const m = corrente.meta;
     const dim = nv.n ? ` · ${misura(lim.hi[0] - lim.lo[0])} × ${misura(lim.hi[2] - lim.lo[2])} × alt. ${misura(lim.hi[1] - lim.lo[1])}` : '';
-    info.textContent = (corrente.nome ? corrente.nome + ' · ' : '') + `${nv.n} punti · ${m.modo === 'oggetto' ? 'oggetto' : 'stanza'} · passo ${m.passo || '?'}°` + dim
+    const nf = (corrente.foto || []).length;
+    info.textContent = (corrente.nome ? corrente.nome + ' · ' : '') + `${nv.n} punti` + (nf ? ` · ${nf} foto` : '') + ` · ${m.modo === 'oggetto' ? 'oggetto' : 'stanza'} · passo ${m.passo || '?'}°` + dim
       + (nv.n ? '' : ' — premi «Avvia la scansione» o apri una scansione salvata.');
     if (!v) return;
     v.punti(nv.pos, col);
@@ -290,7 +309,8 @@ export function buildScan3d(w, ctx, on, cleanups) {
       aggiorna(true);
       return;
     }
-    corrente = vuota({ modo: m.modo, passo: m.passo, R: m.R, hs: m.hs, n: m.n, id: m.id });
+    corrente = vuota({ modo: m.modo, passo: m.passo, R: m.R, hs: m.hs, n: m.n, id: m.id, fov: m.fov, foto_ogni: m.foto_ogni });
+    pezzi.clear(); statoAI.textContent = '';
     inquadrata = false;
     barra.hidden = false; barra.firstChild.style.width = '0%';
     nome.value = '';
@@ -301,6 +321,18 @@ export function buildScan3d(w, ctx, on, cleanups) {
     if (corrente.fonte !== 'scheda') { corrente = vuota(corrente.meta); inquadrata = false; }
     for (const p of pts) if (Array.isArray(p) && p.length >= 3) corrente.raw.push(p[0] | 0, p[1] | 0, p[2] | 0, p.length > 3 ? p[3] | 0 : -1);
     presto();
+  });
+  on('foto3d', (m) => {
+    if (!m || typeof m.d !== 'string') return;
+    let f = pezzi.get(m.i);
+    if (!f) { f = { az: m.az / 10, n: m.n, parti: [] }; pezzi.set(m.i, f); }
+    f.parti[m.k] = m.d;
+    if (f.parti.filter((x) => x !== undefined).length === f.n) {
+      pezzi.delete(m.i);
+      corrente.foto = corrente.foto || [];
+      corrente.foto.push({ az: f.az, b64: f.parti.join('') });
+      presto();
+    }
   });
   on('progresso', (x) => { barra.hidden = x >= 100; barra.firstChild.style.width = x + '%'; });
 
@@ -326,7 +358,7 @@ export function buildScan3d(w, ctx, on, cleanups) {
     const loc = leggiLocale();
     if (loc && loc.raw.length) {
       righe.push(h('div', { class: 'scan3d-voce' }, h('span', {}, h('b', {}, loc.nome || 'Ultima scansione'), h('small', {}, ` · ${loc.raw.length / 4} misure · su questo telefono`)),
-        btn('Apri', () => { corrente = loc; corrente.fonte = 'telefono'; nome.value = loc.nome || ''; lista.hidden = true; aggiorna(true); })));
+        btn('Apri', () => { corrente = { ...loc, foto: loc.foto || [], ai: null }; corrente.fonte = 'telefono'; nome.value = loc.nome || ''; lista.hidden = true; aggiorna(true); })));
     }
     if (!net()) righe.push(h('p', { class: 'hint' }, 'Per l’archivio online attiva Internet nella pagina Scheda.'));
     else {
@@ -340,7 +372,7 @@ export function buildScan3d(w, ctx, on, cleanups) {
               btn('Apri', async () => {
                 try {
                   const d = await api('scan?id=' + s.id);
-                  corrente = { meta: { modo: d.modo, passo: d.passo, R: d.R, hs: d.hs }, raw: d.pts, nome: d.name, fonte: 'online' };
+                  corrente = { meta: { modo: d.modo, passo: d.passo, R: d.R, hs: d.hs, fov: d.fov, foto_ogni: d.foto_ogni }, raw: d.pts, foto: d.foto || [], nome: d.name, fonte: 'online', ai: null };
                   nome.value = d.name; lista.hidden = true; aggiorna(true);
                 } catch (e) { avviso('Non riesco ad aprirla: ' + e.message); }
               }),
@@ -361,7 +393,7 @@ export function buildScan3d(w, ctx, on, cleanups) {
     corrente.nome = nome.value.trim() || corrente.nome || 'Scansione ' + quando(Date.now());
     nome.value = corrente.nome;
     try {
-      await api('scan', { method: 'POST', body: JSON.stringify({ name: corrente.nome, modo: m.modo, passo: m.passo, R: m.R, hs: m.hs, pts: corrente.raw }) });
+      await api('scan', { method: 'POST', body: JSON.stringify({ name: corrente.nome, modo: m.modo, passo: m.passo, R: m.R, hs: m.hs, fov: m.fov, foto_ogni: m.foto_ogni, pts: corrente.raw, foto: corrente.foto || [] }) });
       salvaLocale(corrente);
       avviso('Salvata online: «' + corrente.nome + '» (' + nv.n + ' punti).');
     } catch (e) { avviso('Salvataggio non riuscito: ' + e.message); }
@@ -374,6 +406,22 @@ export function buildScan3d(w, ctx, on, cleanups) {
     scarica(base + '.' + est, testo, est === 'ply' ? 'application/octet-stream' : 'text/plain').catch((e) => avviso(e.message));
   };
 
+  const bMostra = btn('Mostra: laser + AI', () => { conAI = !conAI; bMostra.textContent = conAI ? 'Mostra: laser + AI' : 'Mostra: solo laser'; aggiorna(false); });
+  const ricostruisci = async () => {
+    if (occupato) return;
+    if (!(corrente.foto || []).length) { statoAI.textContent = 'Nessuna foto: attiva «Foto per la ricostruzione con AI» e rifai la scansione.'; return; }
+    if (!corrente.raw.length) { statoAI.textContent = 'Servono anche i punti del laser.'; return; }
+    occupato = true;
+    try {
+      const r = await densa(corrente, { stato: (t) => { statoAI.textContent = t; } });
+      corrente.ai = r;
+      conAI = true; bMostra.textContent = 'Mostra: laser + AI';
+      statoAI.textContent = r.testo;
+      aggiorna(true);
+    } catch (e) {
+      statoAI.textContent = 'Ricostruzione AI non riuscita: ' + (e && e.message || e) + ' (serve Internet la prima volta, per scaricare il modello).';
+    } finally { occupato = false; }
+  };
   const el = h('div', { class: 'w w-scan3d' },
     w.label ? h('div', { class: 'w-label' }, w.label) : null,
     v ? canvas : h('p', { class: 'hint' }, 'Questo browser non supporta WebGL: puoi comunque esportare i file.'),
@@ -383,6 +431,8 @@ export function buildScan3d(w, ctx, on, cleanups) {
       btn('Punti −', () => { if (v) { v.vista.px = Math.max(1, v.vista.px - 1); v.ridisegna(); } }),
       btn('Punti +', () => { if (v) { v.vista.px = Math.min(12, v.vista.px + 1); v.ridisegna(); } }),
       btn('Specchia', () => { specchio = !specchio; aggiorna(false); })),
+    h('div', { class: 'btn-row' }, btn('Ricostruzione densa (AI)', ricostruisci, 'btn small'), bMostra),
+    statoAI,
     h('div', { class: 'row' }, nome),
     h('div', { class: 'btn-row' },
       btn('Scarica PLY', () => file('ply'), 'btn small'), btn('Scarica OBJ', () => file('obj'), 'btn small'),

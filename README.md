@@ -90,7 +90,8 @@ Progetto `x_scanner3d.py` (livello 8): motore 28BYJ-48 (GPIO41/40/39/38) per i 3
 
 - La scheda manda `scan` (`{modo, passo, R, hs, n}` all’inizio, `{fine, punti}` alla fine) e `p3d`: una colonna alla volta, `[az×10, el×10, mm, 0xRRGGBB | -1]`.
 - Il widget `scan3d` calcola x, y, z (stanza: coordinate sferiche; oggetto: sensore fermo a distanza R e altezza hs dal piatto, punti ruotati indietro dell’angolo del piatto), li mostra con un visore WebGL senza librerie ed esporta PLY e OBJ con i colori. L’ultima scansione resta anche nel telefono (`localStorage`).
-- Archivio online nel Durable Object della scheda: `GET /api/scans`, `POST /api/scan` (JSON `{name, modo, passo, R, hs, pts}`), `GET /api/scan?id=`, `POST /api/scan/del {id}`; massimo 20 scansioni, salvate a pezzi da 100 kB.
+- Ricostruzione densa con AI (`public/js/scan3d-ai.js`): la scheda manda una foto JPEG ogni `foto_ogni` gradi (`foto3d` `{i, az, k, n, d}` a pezzi in base64, codificata via software con `jpeg`). Nel telefono Depth Anything V2 Small (transformers.js 4.3.2 da jsDelivr, WebGPU o WASM) dà la disparità per pixel; per ogni foto si stima `1/Z = a·D + b` con i punti del laser che cadono nella foto (se sono tutti alla stessa profondità si usa il rapporto b/a delle altre foto). Campo visivo e verso di rotazione si stimano provando le combinazioni che si accordano meglio col laser.
+- Archivio online nel Durable Object della scheda: `GET /api/scans`, `POST /api/scan` (JSON `{name, modo, passo, R, hs, fov, foto_ogni, pts, foto}`), `GET /api/scan?id=`, `POST /api/scan/del {id}`; massimo 20 scansioni, salvate a pezzi da 100 kB.
 
 ## Pubblicazione
 

@@ -286,11 +286,13 @@ G = {
         uso=[('Scegli cosa scansioni', '«Stanza» o «Oggetto», poi il dettaglio: Veloce (10°) per una prova di un minuto, Normale (5°) per qualche minuto, Fine e Massimo per una scansione lunga.'),
              ('Parti', '«Avvia la scansione»: la scheda gira a scatti e a ogni scatto il laser sale e scende. I punti compaiono subito nella vista 3D; lo stato dice quanto manca.'),
              ('Guarda in 3D', 'Un dito ruota, due dita ingrandiscono e spostano. «Colori: foto / altezza» cambia la colorazione, «Specchia» serve se l’oggetto viene rovesciato.'),
+             ('Ricostruzione con l’AI', 'A scansione finita premi «Ricostruzione densa (AI)»: il telefono analizza le foto (una ogni 30°) con il modello Depth Anything V2 e le mette in scala con i punti del laser. La prima volta scarica il modello, poi bastano pochi secondi a foto. «Mostra: solo laser» torna alle misure vere.'),
              ('Esporta e salva', '«Scarica PLY» o «Scarica OBJ» per aprirla su PC (MeshLab, Blender, CloudCompare). «Salva online» la mette nell’archivio del ponte Internet; «Scansioni salvate» la riapre.')],
         vedi='Nella stanza: le pareti come anelli di punti, il pavimento, il soffitto, i mobili più grandi. Sull’oggetto: la sua forma a grandi linee, colorata.',
         prob=[('«VL53L1X non trovato»', 'SDA su GPIO21, SCL su GPIO47, VIN al 3V3 e GND. Controlla le saldature dei piedini del modulo.'),
               ('Il motore vibra ma non gira', 'L’ordine IN1–IN4 deve essere 41, 40, 39, 38; serve l’alimentatore 12 V nel jack per i 5 V.'),
               ('La stanza esce schiacciata o capovolta', 'Il servo va al contrario: attiva «Il sensore va giù quando dovrebbe andare su» e rifai la scansione.'),
               ('I colori non corrispondono', 'La fotocamera deve guardare dalla stessa parte del laser. Se è montata a testa in giù attiva «Fotocamera montata capovolta». I punti più in alto o in basso di quello che vede la fotocamera restano colorati per altezza.'),
+              ('«Nessuna foto utilizzabile» con l’AI', 'Le foto devono contenere punti del laser: fotocamera e laser rivolti dalla stessa parte, «Foto per la ricostruzione con AI» attivo. Con «Veloce (10°)» i punti sono pochi: usa almeno «Normale».'),
               ('L’oggetto ha pochi punti o c’è lo sfondo', 'Controlla i cursori distanza e altezza; avvicina il sensore. Oggetti neri, lucidi o trasparenti si vedono male.')]),
 }

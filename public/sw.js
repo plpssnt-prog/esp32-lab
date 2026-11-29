@@ -1,5 +1,5 @@
 // Service worker: l'app funziona anche offline (il firmware si scarica solo quando serve)
-const VERSION = 'esp32lab-v24';
+const VERSION = 'esp32lab-v25';
 const SHELL = [
   './',
   'board/main.py',
@@ -53,6 +53,7 @@ const SHELL = [
   'js/native.js',
   'js/projects.js',
   'js/scan3d.js',
+  'js/scan3d-ai.js',
   'js/widgets.js',
   'manifest.webmanifest',
   'vendor/esptool.js',

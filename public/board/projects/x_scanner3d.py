@@ -3,20 +3,23 @@
 #     + -> 5V, - -> GND.  Stanza: fa girare la piattaforma con scheda e testa.  Oggetto: fa girare il piatto.
 # Servo SG90 (inclinazione su/giu' del sensore): segnale -> GPIO42, rosso -> 5V, marrone -> GND
 # Sensore laser VL53L1X sulla squadretta del servo: VIN -> 3V3, GND, SDA -> GPIO21, SCL -> GPIO47
-# La fotocamera della scheda colora i punti: deve guardare nella stessa direzione del sensore.
+# La fotocamera della scheda colora i punti e scatta le foto per la ricostruzione con l'AI (nel telefono):
+# deve guardare nella stessa direzione del sensore.
 #
 # La scheda misura (angolo orizzontale, angolo verticale, distanza, colore) e manda i punti
 # alla PWA, che li trasforma in 3D, li mostra e li esporta (PLY/OBJ).
 from machine import Pin, PWM, I2C
-import time, asyncio, math
+import time, asyncio, math, binascii
 
 # ---------------------------------------------------------------- regolazioni
 PASSI_GIRO = 4096        # 28BYJ-48 a mezzo passo
-FOV_V = 42               # campo visivo verticale della fotocamera (gradi)
 STANZA_EL = (-30, 60)    # da quanto in basso a quanto in alto guarda nella stanza (gradi)
 
 cfg = {'modo': 'stanza', 'passo': 5, 'raggio': 20, 'h_sensore': 8, 'h_oggetto': 15,
-       'colori': True, 'capovolta': False, 'inverti_tilt': False}
+       'colori': True, 'capovolta': False, 'inverti_tilt': False,
+       'foto_ai': True,     # una foto ogni 'foto_ogni' gradi per la ricostruzione densa con l'AI
+       'foto_ogni': 30,
+       'fov': 42}           # campo visivo verticale della fotocamera (gradi)
 avvia = False
 ferma = False
 gira = 0                 # rotazione a mano richiesta (gradi)
@@ -151,13 +154,36 @@ def apri_camera(lab):
         lab.log('Firmware senza fotocamera: punti senza colore')
         return None, None
     for pf, fmt in ((PixelFormat.RGB565, 'rgb'), (PixelFormat.YUV422, 'yuv'), (PixelFormat.GRAYSCALE, 'gray')):
-        try:
-            cam = Camera(pixel_format=pf, frame_size=FrameSize.QVGA, fb_count=1)
-            lab.log('Fotocamera', cam.get_sensor_name(), 'in', fmt, cam.get_pixel_width(), 'x', cam.get_pixel_height())
-            return cam, fmt
-        except Exception as e:
-            lab.log('Fotocamera: formato', fmt, 'non usabile:', e)
+        for fs in (FrameSize.VGA, FrameSize.QVGA):
+            try:
+                cam = Camera(pixel_format=pf, frame_size=fs, fb_count=1)
+                lab.log('Fotocamera', cam.get_sensor_name(), 'in', fmt, cam.get_pixel_width(), 'x', cam.get_pixel_height())
+                return cam, fmt
+            except Exception as e:
+                lab.log('Fotocamera: formato', fmt, 'non usabile:', e)
     return None, None
+
+
+def codificatore(cam, fmt):
+    """JPEG via software dai pixel grezzi (cosi' la stessa foto serve per i colori e per l'AI)."""
+    try:
+        import jpeg
+        return jpeg.Encoder(width=cam.get_pixel_width(), height=cam.get_pixel_height(),
+                            pixel_format={'rgb': 'RGB565_BE', 'yuv': 'YCbYCr', 'gray': 'GRAY'}[fmt], quality=80)
+    except Exception:
+        return None
+
+
+async def manda_foto(lab, enc, img, idx, az):
+    """Manda una foto JPEG al telefono a pezzi (funziona via Bluetooth, USB e Internet)."""
+    jp = enc.encode(img)
+    PEZZO = 1800
+    n = (len(jp) + PEZZO - 1) // PEZZO
+    for k in range(n):
+        d = binascii.b2a_base64(jp[k * PEZZO:(k + 1) * PEZZO]).decode().strip()
+        lab.send('foto3d', {'i': idx, 'az': int(az * 10), 'k': k, 'n': n, 'd': d})
+        await asyncio.sleep_ms(15)
+    return len(jp)
 
 
 def colore(img, fmt, w, h, x, y):
@@ -236,7 +262,7 @@ def angoli_el():
     return [lo + i * (hi - lo) / (n - 1) for i in range(n)]
 
 
-async def scansione(lab, laser, motore, servo_el, cam, fmt):
+async def scansione(lab, laser, motore, servo_el, cam, fmt, enc):
     global ferma
     p = max(1, int(cfg['passo']))
     els = angoli_el()
@@ -244,13 +270,16 @@ async def scansione(lab, laser, motore, servo_el, cam, fmt):
     oggetto = cfg['modo'] == 'oggetto'
     laser.modo(oggetto)
     totale, trovati = ncol * len(els), 0
+    fotoai = bool(cam and enc and cfg['foto_ai'])
+    ogni = max(p, int(cfg['foto_ogni']))
     lab.send('scan', {'modo': cfg['modo'], 'passo': p, 'R': cfg['raggio'] * 10, 'hs': cfg['h_sensore'] * 10,
-                      'n': totale, 'id': time.ticks_ms()})
+                      'n': totale, 'id': time.ticks_ms(), 'fov': cfg['fov'], 'foto_ogni': ogni})
+    nfoto, ultima = 0, -1
     lab.send('stato', 'In scansione…')
     W = H = 0
     if cam:
         W, H = cam.get_pixel_width(), cam.get_pixel_height()
-    k = math.tan(math.radians(FOV_V / 2))
+    k = math.tan(math.radians(cfg['fov'] / 2))
     t0 = time.ticks_ms()
     el_prec = None
     for i in range(ncol):
@@ -259,13 +288,23 @@ async def scansione(lab, laser, motore, servo_el, cam, fmt):
         az = i * p
         await motore.vai(round(az * PASSI_GIRO / 360))
         img = None
-        if cam and cfg['colori']:
+        scatta = fotoai and int(az // ogni) != ultima
+        if cam and (cfg['colori'] or scatta):
             await asyncio.sleep_ms(120)              # la piattaforma smette di oscillare
             try:
                 cam.capture()                        # la prima puo' essere vecchia
                 img = cam.capture()
             except Exception as e:
                 lab.log('Foto non riuscita:', e)
+        if scatta and img is not None:
+            ultima = int(az // ogni)
+            try:
+                await manda_foto(lab, enc, img, nfoto, az)
+                nfoto += 1
+            except Exception as e:
+                lab.log('Foto per l’AI non inviata:', e)
+        if not cfg['colori']:
+            img = None
         punti = []
         fila = els if i % 2 == 0 else els[::-1]      # a serpentina: il servo fa meno strada
         for el in fila:
@@ -301,14 +340,14 @@ async def scansione(lab, laser, motore, servo_el, cam, fmt):
     await motore.vai(0)                              # torna indietro: i cavi non si attorcigliano
     motore.spegni()
     ferma = False
-    lab.send('scan', {'fine': True, 'punti': trovati, 'fermata': fermata})
+    lab.send('scan', {'fine': True, 'punti': trovati, 'fermata': fermata, 'foto': nfoto})
     lab.send('stato', ('Fermata: ' if fermata else 'Finita: ') + '%d punti' % trovati)
     lab.log('Scansione', 'fermata' if fermata else 'finita', '-', trovati, 'punti in', time.ticks_diff(time.ticks_ms(), t0) // 1000, 's')
 
 
 async def main(lab):
     global avvia, gira, tilt_prova
-    for k in ('modo', 'passo', 'raggio', 'h_sensore', 'h_oggetto', 'colori', 'capovolta', 'inverti_tilt'):
+    for k in ('modo', 'passo', 'raggio', 'h_sensore', 'h_oggetto', 'colori', 'capovolta', 'inverti_tilt', 'foto_ai', 'fov'):
         lab.on(k, imposta(lab, k))
     lab.on('avvia', on_avvia)
     lab.on('ferma', on_ferma)
@@ -328,12 +367,15 @@ async def main(lab):
         laser = Laser(I2C(0, sda=Pin(21), scl=Pin(47), freq=400000))
         lab.log('Sensore laser VL53L1X pronto')
         cam, fmt = apri_camera(lab)
+        enc = codificatore(cam, fmt) if cam else None
+        if cam and not enc:
+            lab.log('Encoder JPEG non disponibile: niente foto per l’AI')
         lab.send('stato', 'Pronto: premi «Avvia la scansione»')
         lab.send('scelta', scelta())
         while True:
             if avvia:
                 avvia = False
-                await scansione(lab, laser, motore, servo_el, cam, fmt)
+                await scansione(lab, laser, motore, servo_el, cam, fmt, enc)
             elif gira:
                 g, gira = gira, 0
                 await motore.vai(motore.pos + round(g * PASSI_GIRO / 360))
