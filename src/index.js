@@ -40,6 +40,74 @@ async function fcmAccessToken(sa) {
   return fcmCache.token;
 }
 
+// ---- «Chiedi all'AI» (Workers AI) ----
+const AI_MODELLI = ['@cf/zai-org/glm-4.7-flash', '@cf/google/gemma-4-26b-a4b-it'];
+const AI_SISTEMA = `Sei l'assistente di ESP32 Lab, una raccolta di progetti per imparare l'elettronica con la scheda Freenove ESP32-S3 WROOM CAM (sensore fotocamera GC0308, 8 MB flash, 8 MB PSRAM) programmata in MicroPython 1.27 dal telefono. L'utente è un principiante adulto, usa il kit Elegoo (breadboard, componenti, cavetti maschio-maschio) e spesso la Freenove Breakout Board FNK0091 (morsetti a vite verdi su ogni pin, pin giallo S, rosso 5V0, nero GND; le uscite 5V0 rosse funzionano solo con un alimentatore 7–12 V nel jack).
+
+Rispondi SEMPRE in italiano, chiaro e concreto, senza giri di parole. Se c'è un errore spiega la causa probabile e cosa fare passo per passo. Se dai codice, dai il file completo del progetto in un unico blocco \`\`\`python (niente frammenti), mantenendo la struttura e i comandi del pannello già usati. Non inventare comandi del pannello che la PWA non ha. Se non sei sicuro, dillo e proponi una verifica.
+
+Come funziona un progetto:
+- Il file definisce \`async def main(lab):\` che il runtime avvia; usa asyncio (await asyncio.sleep_ms(...)) e non blocca mai con time.sleep lunghi o cicli senza await (altrimenti Bluetooth e Internet si bloccano).
+- API del runtime (oggetto lab): lab.on('id', funzione) riceve i comandi del pannello (slider, toggle, pulsanti) con il valore; lab.send('chiave', valore) aggiorna un widget del pannello (value, led, chart...); lab.log(...) scrive nei messaggi; await lab.wifi() collega il Wi-Fi salvato e restituisce l'IP o None; await lab.serve(handler) avvia un server web con async handler(path, query, writer); await lab.reply(writer, corpo, tipo='text/html'); lab.foto(jpeg) manda una foto al ponte Internet; lab.notifica(titolo, testo) manda una notifica all'app Android (runtime 1.4, serve Internet). Usa getattr(lab, 'notifica', ...) se vuoi restare compatibile con runtime vecchi.
+- Pulisci nel blocco finally (spegni motori, LED, deinit della fotocamera).
+
+Pin usati dai progetti: GPIO2 LED blu integrato; GPIO48 LED RGB integrato (WS2812, neopixel); GPIO0 pulsante BOOT (tenuto premuto all'avvio = modalità sicura); GPIO1 e GPIO3 ingressi analogici (ADC); GPIO14 buzzer/CLK/motore IN3; GPIO21 LED esterno/DIN/I2C SDA/motore IN1; GPIO47 pulsante/CS/I2C SCL/motore IN2; GPIO42 servo/IR TX; GPIO41 HC-SR04 TRIG/PIR; GPIO40 HC-SR04 ECHO (partitore 1k/2k, i pin reggono solo 3,3 V); GPIO39 DHT11; GPIO38 ricevitore IR. NON usare GPIO4–18 (fotocamera), 19–20 (USB), 35–37 (PSRAM), 43–44 (seriale).
+Alimentazione: i pin lavorano a 3,3 V e reggono pochi mA; servo e motori vanno alimentati a parte (5 V dal modulo della breadboard o dalla breakout col jack) con GND in comune. Fotocamera: il GC0308 non fa JPEG da solo, il progetto converte in software (YCbYCr) ed è lento.
+
+Ti arrivano: il progetto (titolo, collegamenti, pannello), il codice attuale, gli ultimi messaggi della scheda e i dati della scheda. Usali per rispondere.`;
+
+const aiLimiti = new Map();   // ip -> [timestamp] (limite grezzo per istanza)
+function aiPermesso(ip) {
+  const ora = Date.now();
+  const v = (aiLimiti.get(ip) || []).filter((t) => ora - t < 10 * 60000);
+  if (v.length >= 20) return false;
+  v.push(ora);
+  aiLimiti.set(ip, v);
+  return true;
+}
+
+function testoRisposta(r) {
+  if (!r) return '';
+  if (typeof r === 'string') return r;
+  if (typeof r.response === 'string') return r.response;
+  const c = r.choices && r.choices[0];
+  if (c && c.message && typeof c.message.content === 'string') return c.message.content;
+  if (c && typeof c.text === 'string') return c.text;
+  return '';
+}
+
+async function chiediAI(req, env) {
+  if (!env.AI) return json({ error: 'Workers AI non è collegato al Worker (binding AI)' }, 501);
+  const ip = req.headers.get('cf-connecting-ip') || 'x';
+  if (!aiPermesso(ip)) return json({ error: 'Troppe domande in poco tempo: riprova tra qualche minuto' }, 429);
+  const testo = await req.text();
+  if (testo.length > 60000) return json({ error: 'Richiesta troppo lunga' }, 413);
+  let d;
+  try { d = JSON.parse(testo); } catch (e) { return json({ error: 'JSON non valido' }, 400); }
+  const domanda = String(d.domanda || '').trim().slice(0, 2000);
+  if (!domanda) return json({ error: 'Scrivi una domanda' }, 400);
+  const contesto = String(d.contesto || '').slice(0, 40000);
+  const storia = Array.isArray(d.storia) ? d.storia.slice(-6) : [];
+  const messages = [{ role: 'system', content: AI_SISTEMA }];
+  if (contesto) messages.push({ role: 'user', content: 'CONTESTO ATTUALE\n' + contesto }, { role: 'assistant', content: 'Ok, ho letto il contesto.' });
+  for (const m of storia) {
+    if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string') messages.push({ role: m.role, content: m.content.slice(0, 8000) });
+  }
+  messages.push({ role: 'user', content: domanda });
+  let ultimoErrore = null;
+  for (const modello of AI_MODELLI) {
+    for (const extra of [{ chat_template_kwargs: { enable_thinking: false } }, {}]) {
+      try {
+        const r = await env.AI.run(modello, { messages, max_completion_tokens: 2500, temperature: 0.3, ...extra });
+        const risposta = testoRisposta(r).replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+        if (risposta) return json({ risposta, modello });
+        ultimoErrore = new Error('risposta vuota');
+      } catch (e) { ultimoErrore = e; }
+    }
+  }
+  return json({ error: 'L’AI non ha risposto: ' + (ultimoErrore ? ultimoErrore.message : '') }, 502);
+}
+
 async function sha256(s) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
@@ -91,6 +159,7 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === '/tg' && req.method === 'POST') return telegramWebhook(req, env);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    if (url.pathname === '/api/ai' && req.method === 'POST') return chiediAI(req, env);
     const dev = url.searchParams.get('dev') || '';
     const key = url.searchParams.get('key') || '';
     if (!HEX.test(dev) || !HEX.test(key) || key.length < 32) return json({ error: 'codice non valido' }, 400);

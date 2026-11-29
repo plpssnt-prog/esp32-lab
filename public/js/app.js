@@ -2,6 +2,7 @@ import { PROJECTS, LEVELS, PARTS, PINMAP, BOARD } from './projects.js';
 import { Conn, support } from './conn.js';
 import { isApp, hasPush, APK_URL, attivaNotifiche, provaNotifica } from './native.js';
 import { buildPanel, h } from './widgets.js';
+import { aiCard } from './ai.js';
 import { wiringSVG } from './diagram.js';
 
 const conn = new Conn();
@@ -141,6 +142,33 @@ function tags(p) {
 }
 
 // ---------------------------------------------------------------- progetto
+// testo per l'AI: dati della scheda e del collegamento
+function schedaPerAI() {
+  const i = conn.info;
+  if (!conn.connected) return 'Scheda non collegata alla PWA.';
+  if (!i) return 'Scheda collegata (' + conn.kind + ') ma il runtime non risponde.';
+  return `Collegamento: ${conn.kind}. Runtime v${i.ver}, ${i.mp || ''}. Fotocamera nel firmware: ${i.cam === false ? 'no' : 'sì'}. ` +
+    `Wi-Fi: ${i.ssid ? i.ssid + (i.ip ? ' (IP ' + i.ip + ')' : ' (non collegato)') : 'non configurato'}. Internet: ${i.cloud ? 'attivo' : 'no'}. ` +
+    `Progetto sulla scheda: ${i.app || i.id || 'nessuno'}${conn.state && conn.state.run ? ' (in esecuzione)' : ' (fermo)'}.`;
+}
+
+function progettoPerAI(p, codice, messaggi) {
+  const w = (p.panel || []).map((x) => `${x.type} ${x.id || x.key || ''} «${x.label || ''}»`).join('; ');
+  return [
+    `PROGETTO: ${p.title} (id ${p.id}, livello ${p.level}, file ${p.file})`,
+    `Descrizione: ${p.summary}`,
+    `Componenti: ${p.parts.map((k) => (PARTS[k] ? PARTS[k].name : k)).join(', ')}`,
+    'Collegamenti:', ...(p.wiring.length ? p.wiring.map(([a, b]) => `- ${a} → ${b}`) : ['- nessuno']),
+    p.notes.length ? 'Note della guida: ' + p.notes.join(' ') : '',
+    `Pannello della PWA: ${w || 'nessuno'}`,
+    'SCHEDA: ' + schedaPerAI(),
+    'ULTIMI MESSAGGI DELLA SCHEDA:', messaggi || '(nessuno)',
+    `CODICE ATTUALE (${p.file}):`, codice || '(non disponibile)',
+  ].filter(Boolean).join('\n');
+}
+
+const ultimeRighe = (el, n) => el.textContent.split('\n').filter(Boolean).slice(-n).join('\n');
+
 async function projectPage(id) {
   const p = byId[id];
   if (!p) { location.hash = '#/'; return; }
@@ -153,6 +181,7 @@ async function projectPage(id) {
   const panelHost = h('div', { class: 'panel-host' });
   const codeArea = h('textarea', { class: 'code', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
   const mod = h('span', { class: 'tag buy', hidden: '' }, 'modificato');
+  let codeDetails;
 
   const log = (text, kind = '') => {
     const line = h('span', { class: kind }, text + '\n');
@@ -261,7 +290,18 @@ async function projectPage(id) {
     ),
     h('section', { class: 'card' }, h('h2', {}, 'Pannello di controllo'), panelHost),
     h('section', { class: 'card' }, h('h2', {}, 'Messaggi dalla scheda'), logBox),
-    h('details', { class: 'card' },
+    aiCard({
+      contesto: () => progettoPerAI(p, codeArea.value, ultimeRighe(logBox, 60)),
+      onCodice: (codice) => {
+        codeArea.value = codice;
+        store.set('code:' + p.id, codice);
+        mod.hidden = false;
+        codeDetails.open = true;
+        toast('Codice inserito: premi «Carica ed esegui» per provarlo');
+        btnUpload.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      },
+    }),
+    codeDetails = h('details', { class: 'card' },
       h('summary', {}, h('h2', {}, 'Codice MicroPython '), mod),
       h('p', { class: 'hint' }, 'Puoi modificarlo qui: le modifiche restano salvate su questo telefono e vengono caricate con «Carica ed esegui».'),
       codeArea,
@@ -455,6 +495,19 @@ async function boardPage() {
         h('button', { class: 'btn ghost small', onclick: () => { consoleBox.textContent = ''; } }, 'Pulisci'),
       ),
     ),
+    aiCard({
+      tipo: 'console',
+      titolo: 'Chiedi all’AI sui messaggi',
+      contesto: async () => {
+        const id = conn.state && conn.state.id;
+        const p = id && byId[id];
+        const righe = ultimeRighe(consoleBox, 80);
+        if (!p) return 'SCHEDA: ' + schedaPerAI() + '\nULTIMI MESSAGGI DELLA CONSOLE:\n' + (righe || '(nessuno)');
+        let codice = '';
+        try { codice = await getCode(p); } catch (e) { /* */ }
+        return progettoPerAI(p, codice, righe);
+      },
+    }),
     h('h2', { class: 'sez' }, 'Installazione e impostazioni'),
     h('p', { class: 'hint' }, 'Tocca una voce per aprire le istruzioni.'),
     passo('1 · Installa MicroPython con fotocamera', 'fw',
