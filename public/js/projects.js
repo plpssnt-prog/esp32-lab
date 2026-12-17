@@ -622,11 +622,13 @@ export const PROJECTS = [
     ],
     panel: [
       { type: 'value', key: 'stato', label: 'Stanza', big: true },
+      { type: 'figura', label: 'Nella stanza' },
       { type: 'led', key: 'pres', label: 'Qualcuno c’è' },
       { type: 'led', key: 'moto', label: 'Movimento adesso' },
       { type: 'chart', key: 'mov', label: 'Movimento', min: 0 },
       { type: 'value', key: 'soglia', label: 'Soglia del movimento' },
       { type: 'chart', key: 'dev', label: 'Differenza dalla stanza vuota', min: 0 },
+      { type: 'cascata', key: 'csi', label: 'Cascata del segnale (52 frequenze, ultimi 60 s)' },
       { type: 'button', id: 'calibra', label: 'Calibra (stanza vuota)', v: 1 },
       { type: 'slider', id: 'sens', label: 'Sensibilità', min: 1, max: 10, step: 1, value: 5 },
       { type: 'slider', id: 'ritardo', label: 'Stanza vuota dopo', min: 10, max: 600, step: 10, value: 60, unit: 's' },

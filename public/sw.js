@@ -1,5 +1,5 @@
 // Service worker: l'app funziona anche offline (il firmware si scarica solo quando serve)
-const VERSION = 'esp32lab-v27';
+const VERSION = 'esp32lab-v28';
 const SHELL = [
   './',
   'board/main.py',
@@ -57,6 +57,7 @@ const SHELL = [
   'js/scan3d.js',
   'js/scan3d-ai.js',
   'js/widgets.js',
+  'js/wifiviz.js',
   'manifest.webmanifest',
   'vendor/esptool.js',
   'vendor/serial-polyfill.js',

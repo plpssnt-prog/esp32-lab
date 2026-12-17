@@ -2,6 +2,7 @@
 // e si aggiorna con i valori della scheda (messaggi {t:'k', k:chiave, v:valore}).
 
 import { buildScan3d } from './scan3d.js';
+import { buildFigura, buildCascata } from './wifiviz.js';
 
 const h = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);
@@ -259,6 +260,12 @@ export function buildPanel(panel, ctx) {
       }
       case 'scan3d':
         el = buildScan3d(w, ctx, on, cleanups);
+        break;
+      case 'figura':
+        el = buildFigura(w, on, cleanups, h);
+        break;
+      case 'cascata':
+        el = buildCascata(w, on, cleanups, h);
         break;
       default:
         el = card(w, '(widget sconosciuto: ' + w.type + ')');

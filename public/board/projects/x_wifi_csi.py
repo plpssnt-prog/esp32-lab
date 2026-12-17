@@ -11,7 +11,7 @@
 # La scheda va messa a 1-2 m da terra, con il router dall'altra parte della stanza:
 # rileva soprattutto chi si trova tra la scheda e il router.
 from machine import Pin, PWM
-import neopixel, asyncio, time, json
+import neopixel, asyncio, time, json, binascii
 
 try:
     import wificsi
@@ -481,8 +481,12 @@ async def main(lab):
                 else:
                     led(0, 0, 4 if S['allarme'] == 'inserito' else 0)
 
+            lab.send('csi', binascii.hexlify(prof).decode())    # cascata del segnale
             if giro % 2 == 0:
                 lab.send('mov', round(mov, 1))
+            if giro % 8 == 0 and S['stato'] == 'attivo':        # per chi apre il pannello dopo
+                lab.send('pres', 1 if S['presente'] else 0)
+                lab.send('soglia', round(soglia_mov(), 1))
             if giro % 240 == 0:                   # ogni minuto: per /stato su Telegram
                 lab.send('riepilogo', riepilogo())
             if giro % 14400 == 0 and CFG['P0'] is not None:

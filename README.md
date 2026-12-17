@@ -72,7 +72,7 @@ wrangler.jsonc                   configurazione Worker, binding RELAY e migrazio
 
 1. Crea `public/board/projects/nome.py` con `async def main(lab)`.
 2. Aggiungi la voce in `public/js/projects.js` (`PROJECTS`): livello, componenti, collegamenti, note, widget del pannello.
-3. Widget disponibili: `toggle`, `slider`, `button`, `buttons`, `color`, `text`, `value`, `led`, `chart`, `pad`, `joystick`, `piano`, `matrix`, `radar`, `web`, `camera`, `scan3d` (nuvola di punti 3D, `public/js/scan3d.js`).
+3. Widget disponibili: `figura`, `cascata`, `toggle`, `slider`, `button`, `buttons`, `color`, `text`, `value`, `led`, `chart`, `pad`, `joystick`, `piano`, `matrix`, `radar`, `web`, `camera`, `scan3d` (nuvola di punti 3D, `public/js/scan3d.js`).
 4. Se aggiungi file, aggiornali nell'elenco `SHELL` di `sw.js` e incrementa `VERSION`.
 
 ## Disegni e PDF
@@ -90,6 +90,7 @@ Progetto `x_wifi_csi.py` (livello 7): movimento e presenza di persone usando sol
 
 - Modulo C `firmware/wificsi/modwificsi.c` (MicroPython): `wificsi.start(hz=50, ip=None)` attiva il CSI (solo L-LTF, 52 sottoportanti, filtro sul BSSID del router) e un ping continuo al gateway per avere pacchetti di ritorno; `wificsi.read()` restituisce `(pacchetti, rssi, variazione_media, variazione_max, profilo)` dall'ultima lettura. Per ogni pacchetto le ampiezze sono normalizzate sulla media (il guadagno automatico non conta); la variazione è la differenza media dal pacchetto precedente, il profilo (52 byte, 64 = media) serve a confrontare la stanza con quella vuota.
 - In Python: calibrazione a stanza vuota (media e deviazione standard della variazione, profilo medio), movimento = variazione sopra `media + k·dev.std` per 0,5 s, presenza = movimento recente oppure profilo diverso dalla stanza vuota per più di 3 s; il profilo di riferimento segue lentamente i cambiamenti dopo 5 minuti di stanza vuota.
+- Disegni nella PWA (`public/js/wifiviz.js`): widget `figura` (omino animato secondo `mov`/`soglia`/`pres`: fermo, cammina, movimento forte; non la posizione vera) e `cascata` (chiave `csi`: profilo di 52 byte in esadecimale 4 volte al secondo, mostrato come variazioni rispetto a una media lenta oppure come forma del segnale).
 - Il runtime 1.5 segnala `csi` in `info`: la PWA avvisa se il firmware non ha il modulo.
 - Compilazione: `firmware/build.sh` (ESP-IDF v5.5.1, MicroPython v1.27.0, camera-API v0.6.2, mp_jpeg fissato a un commit, `CONFIG_ESP_WIFI_CSI_ENABLED=y`). GitHub Actions (`.github/workflows/firmware.yml`) lo esegue a ogni modifica di `firmware/` e salva il `.bin` in `public/fw/`.
 

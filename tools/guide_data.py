@@ -201,6 +201,7 @@ G = {
                'LED su GPIO21 e buzzer su GPIO14 sono facoltativi.'],
         uso=[('Calibra', 'Tocca «Calibra», esci entro il tempo indicato e chiudi la porta: per 30 secondi nella stanza non deve esserci nessuno. Alla fine il pannello mostra la soglia del movimento.'),
              ('Guarda i grafici', '«Movimento» sale quando qualcuno cammina; «Differenza dalla stanza vuota» resta alta anche se la persona si siede.'),
+             ('Il disegno e la cascata', '«Nella stanza» mostra un omino fermo, che cammina o che corre secondo quanto ci si muove (non la sua posizione vera). La «Cascata del segnale» disegna le 52 frequenze negli ultimi 60 secondi: chi passa lascia strisce colorate.'),
              ('Presenza', '«Qualcuno c’è» si accende con il movimento e si spegne dopo il tempo «Stanza vuota dopo» senza segnali. Il LED su GPIO21 la segue: al suo posto può andare un modulo che accende una luce.'),
              ('Antifurto', '«Inserisci» dà il tempo per uscire; poi un secondo di movimento fa suonare la sirena e manda foto e avviso su app e Telegram. «Disinserisci» lo ferma.')],
         vedi='Con la stanza vuota il grafico del movimento resta basso e piatto; camminando tra scheda e router sale subito di molte volte. «Pacchetti al secondo» dovrebbe stare tra 30 e 50.',
