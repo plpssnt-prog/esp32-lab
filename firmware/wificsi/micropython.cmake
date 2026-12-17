@@ -1,0 +1,5 @@
+# Modulo MicroPython "wificsi": Channel State Information del Wi-Fi (ESP32-S3)
+add_library(usermod_wificsi INTERFACE)
+target_sources(usermod_wificsi INTERFACE ${CMAKE_CURRENT_LIST_DIR}/modwificsi.c)
+target_include_directories(usermod_wificsi INTERFACE ${CMAKE_CURRENT_LIST_DIR})
+target_link_libraries(usermod INTERFACE usermod_wificsi)
