@@ -1,6 +1,6 @@
 # ESP32 Lab
 
-PWA (tema chiaro, in italiano) con **39 progetti MicroPython** per ESP32-S3, dal LED che lampeggia alla macchinina con telecamera, alla domotica (clima, antifurto, luci, telecomando IR, fughe di acqua e gas, cucina sicura con orologio, gas, fornello e telecamera, anche a batteria) all’irrigazione del terrazzo a energia solare e allo scanner 3D di stanze e oggetti. Dal telefono scegli il progetto, vedi componenti e collegamenti, carichi il codice sulla scheda (Bluetooth o USB) e lo comandi dal pannello di controllo.
+PWA (tema chiaro, in italiano) con **40 progetti MicroPython** per ESP32-S3, dal LED che lampeggia alla macchinina con telecamera, alla domotica (clima, antifurto, luci, telecomando IR, fughe di acqua e gas, cucina sicura con orologio, gas, fornello e telecamera, anche a batteria) all’irrigazione del terrazzo a energia solare, al sensore di movimento e presenza che usa solo il Wi-Fi del router (CSI) e allo scanner 3D di stanze e oggetti. Dal telefono scegli il progetto, vedi componenti e collegamenti, carichi il codice sulla scheda (Bluetooth o USB) e lo comandi dal pannello di controllo.
 
 Scheda di riferimento: **Freenove ESP32-S3 WROOM CAM** (N8R8, fotocamera OV2640/OV3660), con i componenti del kit Elegoo UNO R3 Super Starter più alcuni componenti consigliati.
 
@@ -12,7 +12,7 @@ PWA (Chrome, Cloudflare Worker)
   └─ Web Serial / WebUSB ─────────┴─► runtime ESP32 Lab (main.py) ─► app.py (progetto)
 ```
 
-1. **Firmware**: MicroPython 1.27 con fotocamera (`public/fw/`, build `FREENOVE_ESP32S3_CAM` di [micropython-camera-API](https://github.com/cnadler86/micropython-camera-API) v0.6.2, MIT). Si installa dalla pagina *Scheda* con [esptool-js](https://github.com/espressif/esptool-js) (serve Web Serial: Chrome su PC o Android 17+).
+1. **Firmware**: MicroPython 1.27 con fotocamera e sensore Wi-Fi CSI (`public/fw/micropython-cam-csi-freenove-s3.bin`: build `FREENOVE_ESP32S3_CAM` di [micropython-camera-API](https://github.com/cnadler86/micropython-camera-API) v0.6.2, MIT, più il modulo `wificsi` di `firmware/`; il firmware precedente senza CSI è `micropython-cam-freenove-s3.bin`). Si installa dalla pagina *Scheda* con [esptool-js](https://github.com/espressif/esptool-js) (serve Web Serial: Chrome su PC o Android 17+).
 2. **Runtime** (`public/board/main.py`): installato una volta via USB. Avvia il BLE, riceve i file e i comandi (righe JSON), esegue `app.py` come task asyncio, inoltra log ed errori.
 3. **Progetti** (`public/board/projects/*.py`): ogni progetto espone `async def main(lab)`.
 
@@ -83,6 +83,15 @@ wrangler.jsonc                   configurazione Worker, binding RELAY e migrazio
   ```
   python3 tools/guide.py
   ```
+
+## Sensore Wi-Fi (CSI)
+
+Progetto `x_wifi_csi.py` (livello 7): movimento e presenza di persone usando solo il segnale del router, più antifurto con foto e avvisi.
+
+- Modulo C `firmware/wificsi/modwificsi.c` (MicroPython): `wificsi.start(hz=50, ip=None)` attiva il CSI (solo L-LTF, 52 sottoportanti, filtro sul BSSID del router) e un ping continuo al gateway per avere pacchetti di ritorno; `wificsi.read()` restituisce `(pacchetti, rssi, variazione_media, variazione_max, profilo)` dall'ultima lettura. Per ogni pacchetto le ampiezze sono normalizzate sulla media (il guadagno automatico non conta); la variazione è la differenza media dal pacchetto precedente, il profilo (52 byte, 64 = media) serve a confrontare la stanza con quella vuota.
+- In Python: calibrazione a stanza vuota (media e deviazione standard della variazione, profilo medio), movimento = variazione sopra `media + k·dev.std` per 0,5 s, presenza = movimento recente oppure profilo diverso dalla stanza vuota per più di 3 s; il profilo di riferimento segue lentamente i cambiamenti dopo 5 minuti di stanza vuota.
+- Il runtime 1.5 segnala `csi` in `info`: la PWA avvisa se il firmware non ha il modulo.
+- Compilazione: `firmware/build.sh` (ESP-IDF v5.5.1, MicroPython v1.27.0, camera-API v0.6.2, mp_jpeg fissato a un commit, `CONFIG_ESP_WIFI_CSI_ENABLED=y`). GitHub Actions (`.github/workflows/firmware.yml`) lo esegue a ogni modifica di `firmware/` e salva il `.bin` in `public/fw/`.
 
 ## Scanner 3D
 

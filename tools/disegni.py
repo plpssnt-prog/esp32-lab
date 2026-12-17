@@ -937,6 +937,17 @@ def d_allarme():
     c.setStrokeColor(ORANGE); c.setLineWidth(2); c.circle(*P['CAM'], 16, stroke=1, fill=0)
 
 
+@disegno
+def d_wifi_csi():
+    P = breakout(BX, BY, usati=('21', '14'))
+    foro = bb_std()
+    led_bb(foro, 4, '#16a34a', 'LED')
+    res_vert(foro, 5)
+    filo(P['S', '21'], foro(4, 'j'), BLUEW, 'r', 'd', 70, 120)
+    _buzzer(P, foro, 9)
+    gnd_bb(P, foro, '20', 2)
+
+
 def alimentatore5v(x, y):
     c.setFillColor(HexColor('#1f2937')); c.roundRect(x, y, 70, 34, 5, stroke=0, fill=1)
     text(x + 35, y + 20, '5 V  3 A', 8, 'SB', white, 'c')

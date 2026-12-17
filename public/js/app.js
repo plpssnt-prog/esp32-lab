@@ -194,6 +194,7 @@ async function projectPage(id) {
     if (!conn.connected) { openConnect(); return; }
     if (!conn.info) throw new Error('Il runtime ESP32 Lab non risponde: installalo dalla pagina Scheda.');
     if (p.cam && conn.info.cam === false) throw new Error('Il firmware sulla scheda non ha la fotocamera: installa il firmware dalla pagina Scheda.');
+    if (p.csi && conn.info.csi === false) throw new Error('Il firmware sulla scheda non ha il sensore Wi-Fi (CSI): installa il firmware nuovo dalla pagina Scheda (passo 1), poi il runtime (passo 2).');
     bar.firstChild.style.width = '0%';
     log('Carico ' + p.file + '…');
     await conn.uploadProject(p, codeArea.value);
@@ -360,7 +361,7 @@ async function boardPage() {
     const i = conn.info;
     const rows = !conn.connected ? [['Stato', 'Non collegata']] : !i ? [['Stato', 'Collegata via ' + ({ ble: 'Bluetooth', usb: 'USB', net: 'Internet' }[conn.kind] || '')], ['Runtime', conn.kind === 'net' ? 'la scheda non è collegata a Internet (è accesa? Internet attivo?)' : 'non risponde (installalo al passo 2)']] : [
       ['Nome', i.name], ['Collegata via', ({ ble: 'Bluetooth', usb: 'USB', net: 'Internet' }[conn.kind] || '')], ['Runtime', 'v' + i.ver + (i.ver < '1.2' ? ' (aggiorna per usare Internet)' : '')],
-      ['MicroPython', ((i.mp || '').split(';')[1] || i.mp || '').replace('MicroPython', '').trim().split(' on ')[0]], ['Fotocamera', i.cam ? 'supportata dal firmware' : 'non supportata'],
+      ['MicroPython', ((i.mp || '').split(';')[1] || i.mp || '').replace('MicroPython', '').trim().split(' on ')[0]], ['Fotocamera', i.cam ? 'supportata dal firmware' : 'non supportata'], ['Sensore Wi-Fi (CSI)', i.csi ? 'supportato dal firmware' : (i.csi === false ? 'non supportato: aggiorna il firmware' : 'aggiorna il runtime per saperlo')],
       ['Memoria libera', Math.round(i.mem / 1024) + ' KB'], ['Wi-Fi', i.ssid ? i.ssid + (i.ip ? ' · ' + i.ip : ' · non collegato') : 'non configurato'],
       ['Internet', i.cloud ? (i.net ? 'attivo e collegato' : 'attivo, in collegamento…') : 'non attivo'],
       ['Progetto', conn.state && conn.state.app ? conn.state.app + (conn.state.run ? ' (in esecuzione)' : ' (fermo)') : 'nessuno'],
@@ -728,7 +729,7 @@ function guidePage() {
       ),
     ),
     sec('Crediti',
-      h('p', {}, 'Firmware MicroPython con fotocamera: progetto micropython-camera-API (licenza MIT). Installazione via browser: esptool-js di Espressif (Apache 2.0). USB su Android: web-serial-polyfill di Google (Apache 2.0).'),
+      h('p', {}, 'Firmware MicroPython con fotocamera: progetto micropython-camera-API (licenza MIT), con in più il modulo wificsi di ESP32 Lab per il sensore Wi-Fi. Installazione via browser: esptool-js di Espressif (Apache 2.0). USB su Android: web-serial-polyfill di Google (Apache 2.0).'),
     ),
   );
 }

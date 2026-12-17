@@ -7,7 +7,7 @@
 import sys, gc, os, json, time, machine, binascii
 import asyncio
 
-VER = '1.4'
+VER = '1.5'
 CFG = 'lab.json'
 NUS = '6E400001-B5A3-F393-E0A9-E50E24DCCA9E'
 NUS_TX = '6E400003-B5A3-F393-E0A9-E50E24DCCA9E'
@@ -263,13 +263,18 @@ class Lab:
             cam = True
         except ImportError:
             cam = False
+        try:
+            import wificsi  # noqa
+            csi = True
+        except ImportError:
+            csi = False
         gc.collect()
         self._out({'t': 'info', 'ver': VER, 'name': self.name,
                    'id': self.cfg.get('app_id'), 'app': self.cfg.get('app_name'),
                    'run': self.running, 'ip': self.ip, 'ssid': self.cfg.get('ssid'),
                    'mtu': self.ble.mtu() if self.ble else 0,
                    'net': self.ws_ok, 'cloud': bool((self.cfg.get('cloud') or {}).get('url')),
-                   'mem': gc.mem_free(), 'cam': cam,
+                   'mem': gc.mem_free(), 'cam': cam, 'csi': csi,
                    'mp': sys.version, 'board': sys.implementation._machine})
 
     async def start(self):

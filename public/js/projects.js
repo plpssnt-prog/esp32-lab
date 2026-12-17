@@ -3,8 +3,8 @@
 
 export const BOARD = {
   name: 'Freenove ESP32-S3 WROOM CAM',
-  firmware: 'fw/micropython-cam-freenove-s3.bin',
-  firmwareInfo: 'MicroPython 1.27 + fotocamera (cnadler86/micropython-camera-API v0.6.2, build FREENOVE_ESP32S3_CAM)',
+  firmware: 'fw/micropython-cam-csi-freenove-s3.bin',
+  firmwareInfo: 'MicroPython 1.27 + fotocamera (cnadler86/micropython-camera-API v0.6.2, build FREENOVE_ESP32S3_CAM) + sensore Wi-Fi CSI (modulo wificsi)',
 };
 
 // Mappa dei pin usati da tutti i progetti (cosi' i collegamenti restano coerenti)
@@ -599,6 +599,47 @@ export const PROJECTS = [
       { type: 'slider', id: 'ingresso', label: 'Tempo per disinserire entrando', min: 5, max: 60, step: 5, value: 20, unit: 's' },
       { type: 'slider', id: 'sirena', label: 'Durata della sirena', min: 10, max: 300, step: 10, value: 120, unit: 's' },
       { type: 'button', id: 'modo', label: 'Prova la sirena', v: 'test' },
+    ],
+  },
+  {
+    id: 'wifi_csi', level: 7, title: 'Sensore Wi-Fi: movimento e presenza (CSI)', time: '30 min', file: 'x_wifi_csi.py', wifi: true, cam: true, csi: true,
+    summary: 'Capisce se in una stanza c’è qualcuno usando solo il segnale del router: nessun sensore da montare. Vede chi si muove e, dopo la calibrazione, anche chi sta fermo. Fa da antifurto con foto e avvisi su app e Telegram.',
+    learn: ['Il Wi-Fi come radar: Channel State Information (CSI) su 52 sottoportanti', 'Calibrare con la stanza vuota: media e deviazione standard', 'Soglie e conferme per evitare falsi allarmi', 'Un modulo in C dentro MicroPython'],
+    parts: ['board', 'breakout', 'led', 'r220', 'buzzer', 'wires'],
+    wiring: [
+      ['LED «c’è qualcuno» (+, tramite 220 Ω)', 'GPIO21', '#16a34a'], GND('LED (−)'),
+      ['Buzzer passivo (+) · sirena', 'GPIO14', '#9333ea'], GND('Buzzer (−)'),
+    ],
+    notes: [
+      'Serve il firmware nuovo con il sensore Wi-Fi: pagina Scheda › passo 1 (installa MicroPython), poi passo 2 (runtime) e di nuovo Wi-Fi e Internet.',
+      'LED e buzzer sono facoltativi: senza, il progetto funziona lo stesso con il LED colorato della scheda e gli avvisi sul telefono.',
+      'Posizione: scheda a 1–2 m da terra e router dall’altra parte della stanza. Vede soprattutto chi passa tra la scheda e il router, fino a circa 5–8 m.',
+      'Al primo avvio fa una calibrazione provvisoria di 20 s. Poi premi «Calibra», esci e chiudi la porta: per 30 s nella stanza non deve esserci nessuno (neanche animali).',
+      'Rifai la calibrazione se sposti la scheda, il router o i mobili.',
+      'Falsi allarmi? Abbassa la sensibilità. Non vede chi entra? Alzala o avvicina la scheda al punto di passaggio.',
+      'Sensore e Bluetooth condividono l’antenna: con il telefono collegato via Bluetooth i pacchetti al secondo calano un po’.',
+      'È un progetto didattico: non sostituisce un antifurto certificato.',
+    ],
+    panel: [
+      { type: 'value', key: 'stato', label: 'Stanza', big: true },
+      { type: 'led', key: 'pres', label: 'Qualcuno c’è' },
+      { type: 'led', key: 'moto', label: 'Movimento adesso' },
+      { type: 'chart', key: 'mov', label: 'Movimento', min: 0 },
+      { type: 'value', key: 'soglia', label: 'Soglia del movimento' },
+      { type: 'chart', key: 'dev', label: 'Differenza dalla stanza vuota', min: 0 },
+      { type: 'button', id: 'calibra', label: 'Calibra (stanza vuota)', v: 1 },
+      { type: 'slider', id: 'sens', label: 'Sensibilità', min: 1, max: 10, step: 1, value: 5 },
+      { type: 'slider', id: 'ritardo', label: 'Stanza vuota dopo', min: 10, max: 600, step: 10, value: 60, unit: 's' },
+      { type: 'toggle', id: 'luce', label: 'Accendi il LED su GPIO21 quando c’è qualcuno', value: true },
+      { type: 'buttons', id: 'antifurto', label: 'Antifurto', options: [['Inserisci', 'inserisci'], ['Disinserisci', 'disinserisci'], ['Prova avviso', 'prova']] },
+      { type: 'camera', id: 'foto', label: 'Foto (anche da fuori casa)' },
+      { type: 'value', key: 'evento', label: 'Ultimo evento' },
+      { type: 'slider', id: 'uscita', label: 'Tempo per uscire (antifurto e calibrazione)', min: 10, max: 120, step: 5, value: 30, unit: 's' },
+      { type: 'slider', id: 'sirena', label: 'Durata della sirena', min: 0, max: 300, step: 10, value: 60, unit: 's' },
+      { type: 'toggle', id: 'suono', label: 'Suoni e sirena dal buzzer', value: true },
+      { type: 'value', key: 'pk', label: 'Pacchetti al secondo dal router' },
+      { type: 'value', key: 'rssi', label: 'Segnale del router (dBm)' },
+      { type: 'web', label: 'Grafico ed eventi' },
     ],
   },
   {
