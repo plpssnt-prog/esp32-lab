@@ -419,7 +419,8 @@ async def main(lab):
     await lab.serve(pagina)
 
     def avvia_csi():
-        wificsi.start(hz=50)
+        if wificsi.start(hz=50) is False:
+            lab.log('Ping al router non avviato (poca memoria?): restano le linee con le altre schede')
         try:
             wificsi.mesh(20)                 # pacchetti per le altre schede (linee scheda-scheda)
         except (OSError, AttributeError) as e:
