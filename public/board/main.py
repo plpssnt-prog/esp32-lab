@@ -7,7 +7,7 @@
 import sys, gc, os, json, time, machine, binascii
 import asyncio
 
-VER = '1.5'
+VER = '1.6'
 CFG = 'lab.json'
 NUS = '6E400001-B5A3-F393-E0A9-E50E24DCCA9E'
 NUS_TX = '6E400003-B5A3-F393-E0A9-E50E24DCCA9E'
@@ -134,6 +134,11 @@ class Lab:
         self.running = False
         self.ble = None
         self.reply = reply
+        # Il Wi-Fi si accende PRIMA del Bluetooth: sulle ESP32 senza PSRAM (DevKit classiche)
+        # la RAM interna e' poca e, se il Bluetooth la prende per primo, il Wi-Fi non parte
+        # ("WiFi Out of Memory").
+        if self.cfg.get('ssid'):
+            self._wifi_on()
         try:
             self.ble = BLEUart(self.name)
         except Exception as e:
@@ -170,6 +175,18 @@ class Lab:
         self.net_q.append((2, bytes(jpeg)))
         return True
 
+    def _wifi_on(self):
+        import network
+        w = network.WLAN(network.STA_IF)
+        for _ in range(2):
+            try:
+                w.active(True)
+                return w
+            except OSError as e:
+                print('Wi-Fi:', e)
+                gc.collect()
+        return None
+
     async def wifi(self, timeout=15):
         """Collega il Wi-Fi salvato e restituisce l'IP (o None)."""
         if self.ip:
@@ -178,9 +195,10 @@ class Lab:
         if not ssid:
             self.log('Wi-Fi non configurato: impostalo nella pagina Scheda della PWA')
             return None
-        import network
-        w = network.WLAN(network.STA_IF)
-        w.active(True)
+        w = self._wifi_on()
+        if w is None:
+            self.log('Wi-Fi: memoria insufficiente per accenderlo (scheda senza PSRAM?). Riavvia la scheda; se si ripete aggiorna firmware e runtime')
+            return None
         if not w.isconnected():
             try:
                 w.connect(ssid, self.cfg.get('pw', ''))
@@ -388,6 +406,11 @@ class Lab:
             except Exception:
                 pass
             if self.cfg['ssid']:
+                if self._wifi_on() is None:
+                    # memoria occupata dal Bluetooth: al riavvio il Wi-Fi parte per primo
+                    self.log('Wi-Fi salvato: riavvio la scheda per fare spazio in memoria...')
+                    await asyncio.sleep_ms(500)
+                    machine.reset()
                 asyncio.create_task(self._wifi_info())
         elif t == 'name':
             self.cfg['name'] = (d.get('v') or 'ESP32-Lab')[:20]
