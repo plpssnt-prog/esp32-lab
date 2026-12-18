@@ -64,6 +64,9 @@ static portMUX_TYPE csi_mux = portMUX_INITIALIZER_UNLOCKED;
 static src_t src[MAXSRC];
 static bool csi_on = false;
 static uint32_t csi_total = 0;
+// diagnostica: pacchetti CSI visti in tutto e scartati, con il motivo
+static uint32_t dg_cb = 0, dg_corti = 0, dg_altri = 0, dg_vuoti = 0;
+static uint8_t dg_mac[6];
 static esp_ping_handle_t csi_ping = NULL;
 
 static const uint8_t BCAST[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
@@ -88,11 +91,15 @@ static int find_src(const uint8_t *mac) {
 }
 
 static void csi_cb(void *ctx, wifi_csi_info_t *info) {
+    dg_cb++;
     if (!info || !info->buf || info->len < 128) {
+        dg_corti++;
         return;
     }
     int i = find_src(info->mac);
     if (i < 0) {
+        dg_altri++;
+        memcpy(dg_mac, info->mac, 6);
         return;   // solo il router e le schede scelte
     }
     src_t *s = &src[i];
@@ -109,6 +116,7 @@ static void csi_cb(void *ctx, wifi_csi_info_t *info) {
         tot += a[j];
     }
     if (tot < NSC) {
+        dg_vuoti++;
         return;   // segnale vuoto
     }
     float inv = NSC / tot;
@@ -429,6 +437,23 @@ static mp_obj_t wificsi_total(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(wificsi_total_obj, wificsi_total);
 
+// diag() -> (csi_visti, corti, altri_mittenti, vuoti, ultimo_altro_mac, ping_inviati, ping_risposte, bssid)
+static mp_obj_t wificsi_diag(void) {
+    uint32_t tx = 0, rx = 0;
+    if (csi_ping) {
+        esp_ping_get_profile(csi_ping, ESP_PING_PROF_REQUEST, &tx, sizeof(tx));
+        esp_ping_get_profile(csi_ping, ESP_PING_PROF_REPLY, &rx, sizeof(rx));
+    }
+    mp_obj_t t[8] = {
+        mp_obj_new_int_from_uint(dg_cb), mp_obj_new_int_from_uint(dg_corti),
+        mp_obj_new_int_from_uint(dg_altri), mp_obj_new_int_from_uint(dg_vuoti),
+        mp_obj_new_bytes(dg_mac, 6), mp_obj_new_int_from_uint(tx), mp_obj_new_int_from_uint(rx),
+        mp_obj_new_bytes(src[0].mac, 6),
+    };
+    return mp_obj_new_tuple(8, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(wificsi_diag_obj, wificsi_diag);
+
 static const mp_rom_map_elem_t wificsi_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_wificsi) },
     { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&wificsi_start_obj) },
@@ -438,8 +463,9 @@ static const mp_rom_map_elem_t wificsi_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_mesh), MP_ROM_PTR(&wificsi_mesh_obj) },
     { MP_ROM_QSTR(MP_QSTR_active), MP_ROM_PTR(&wificsi_active_obj) },
     { MP_ROM_QSTR(MP_QSTR_total), MP_ROM_PTR(&wificsi_total_obj) },
+    { MP_ROM_QSTR(MP_QSTR_diag), MP_ROM_PTR(&wificsi_diag_obj) },
     { MP_ROM_QSTR(MP_QSTR_SUBCARRIERS), MP_ROM_INT(NSC) },
-    { MP_ROM_QSTR(MP_QSTR_VERSION), MP_ROM_INT(3) },
+    { MP_ROM_QSTR(MP_QSTR_VERSION), MP_ROM_INT(4) },
 };
 static MP_DEFINE_CONST_DICT(wificsi_globals, wificsi_globals_table);
 

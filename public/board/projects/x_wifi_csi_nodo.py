@@ -261,6 +261,7 @@ async def main(lab):
                     break
                 except (ValueError, UnicodeError):
                     continue
+                S['rx'] = S.get('rx', 0) + 1
                 k = d.get('id')
                 if d.get('t') != 'csi' or not k or k == MIO:
                     continue
@@ -298,6 +299,16 @@ async def main(lab):
                     l.secondo(S['cal'], meta, False)
                     l.pk_s = l.pk
                     l.pk = 0
+                if giro % 60 == 0 and S.get('diag', 0) < 8 and (linee['R'].pk_s == 0 or not S['princ']):
+                    S['diag'] = S.get('diag', 0) + 1
+                    try:
+                        cb, corti, altri, vuoti, mac, tx, rx, bssid = wificsi.diag()
+                        lab.log('Diagnosi: CSI visti %d (corti %d, da altri %d, vuoti %d; ultimo altro %s), router %s, '
+                                'ping %d inviati %d risposte, messaggi UDP ricevuti %d' % (
+                                    cb, corti, altri, vuoti, binascii.hexlify(mac).decode(),
+                                    binascii.hexlify(bssid).decode(), tx, rx, S.get('rx', 0)))
+                    except AttributeError:
+                        lab.log('Diagnosi: firmware senza wificsi.diag (reinstalla il passo 1)')
                 lab.send('linee', ' · '.join('%s %d/s' % ('router' if k == 'R' else k[-4:], l.pk_s)
                                               for k, l in linee.items()))
             if S['cal'] and time.ticks_diff(S['fine'], ora) <= 0:
