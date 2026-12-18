@@ -1,4 +1,4 @@
-name: Firmware (MicroPython + fotocamera + CSI)
+name: Firmware (MicroPython + CSI, ESP32-S3 e ESP32)
 
 on:
   push:
@@ -28,13 +28,13 @@ jobs:
             ~/esp-idf
             ~/.espressif
             !~/.espressif/dist
-          key: idf-v5.5.1-esp32s3
+          key: idf-v5.5.1-esp32-esp32s3
       - name: ESP-IDF v5.5.1
         run: |
           if [ ! -f ~/esp-idf/export.sh ]; then
             git clone --depth 1 --branch v5.5.1 --recurse-submodules --shallow-submodules https://github.com/espressif/esp-idf.git ~/esp-idf
           fi
-          ~/esp-idf/install.sh esp32s3
+          ~/esp-idf/install.sh esp32,esp32s3
       - name: Compila
         run: |
           set -o pipefail
@@ -44,14 +44,16 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: micropython-cam-csi-freenove-s3
-          path: public/fw/micropython-cam-csi-freenove-s3.bin
+          name: firmware-esp32-lab
+          path: |
+            public/fw/micropython-cam-csi-freenove-s3.bin
+            public/fw/micropython-csi-esp32.bin
           retention-days: 30
       - name: Salva il firmware nel repository
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898+github-actions[bot]@users.noreply.github.com"
-          git add public/fw/micropython-cam-csi-freenove-s3.bin
+          git add public/fw/micropython-cam-csi-freenove-s3.bin public/fw/micropython-csi-esp32.bin
           if git diff --cached --quiet; then echo "Firmware invariato"; exit 0; fi
           git commit -m "Firmware con CSI compilato (build ${{ github.run_number }})"
           git pull --rebase origin "${GITHUB_REF_NAME}"

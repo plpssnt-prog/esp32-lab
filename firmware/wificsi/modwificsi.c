@@ -3,19 +3,26 @@
 // La scheda chiede al router una risposta ("ping") decine di volte al secondo.
 // Per ogni risposta il chip Wi-Fi misura come il segnale arriva su 52 sottoportanti
 // (CSI): una persona che si muove nella stanza cambia i percorsi del segnale e quindi
-// la forma di questo "profilo". Qui, per ogni pacchetto del router:
+// la forma di questo "profilo". Qui, per ogni pacchetto ricevuto:
 //   - ampiezza delle 52 sottoportanti (L-LTF), normalizzata sulla media
 //     (cosi' i cambi di guadagno automatico del ricevitore non contano);
-//   - "variazione" = differenza media dal pacchetto precedente (movimento);
+//   - "variazione" = differenza media dal pacchetto precedente della stessa sorgente (movimento);
 //   - somma del profilo, per la media che Python confronta con la stanza vuota (presenza).
 // Python legge i totali qualche volta al secondo con wificsi.read().
+//
+// Sorgenti: 0 = il router; fino a 4 altre schede ESP32 Lab (linee scheda-scheda).
+// Con wificsi.mesh(hz) la scheda trasmette pacchetti ESP-NOW in broadcast (OFDM, MCS0):
+// le altre schede li ricevono e ne misurano il CSI, come per le risposte del router.
 //
 // API:
 //   wificsi.start(hz=50, ip=None)  avvia (serve il Wi-Fi collegato); ip: a chi chiedere
 //                                  le risposte, di solito il router (predefinito)
-//   wificsi.stop()
-//   wificsi.read() -> (pacchetti, rssi_medio, variazione_media, variazione_max, profilo)
+//   wificsi.stop()                 ferma tutto (anche mesh)
+//   wificsi.read(mac=None) -> (pacchetti, rssi_medio, variazione_media, variazione_max, profilo)
+//                     mac None = router, altrimenti i 6 byte del MAC di un'altra scheda;
 //                     profilo: bytes di 52 valori, 64 = ampiezza media (None se 0 pacchetti)
+//   wificsi.peers(lista_di_mac)    le altre schede da misurare (al massimo 4)
+//   wificsi.mesh(hz=20)            trasmette pacchetti ESP-NOW (0 = smette)
 //   wificsi.active() -> bool
 //   wificsi.total() -> pacchetti CSI ricevuti dal router dall'avvio
 
@@ -27,29 +34,43 @@
 #include "py/mperrno.h"
 
 #include "esp_wifi.h"
+#include "esp_now.h"
 #include "esp_netif.h"
 #include "ping/ping_sock.h"
 #include "lwip/ip_addr.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #define NSC 52
+#define MAXSRC 5
 
 #if !CONFIG_ESP_WIFI_CSI_ENABLED
 #error "wificsi richiede CONFIG_ESP_WIFI_CSI_ENABLED=y"
 #endif
 
+typedef struct {
+    bool used;
+    uint8_t mac[6];
+    float prev[NSC];        // solo nella callback (task del Wi-Fi)
+    bool have_prev;
+    // totali dall'ultima read() (protetti da csi_mux)
+    uint32_t n;
+    int32_t rssi;
+    float diff, mx;
+    float prof[NSC];
+} src_t;
+
 static portMUX_TYPE csi_mux = portMUX_INITIALIZER_UNLOCKED;
+static src_t src[MAXSRC];
 static bool csi_on = false;
-static uint8_t csi_bssid[6];
-static float csi_prev[NSC];
-static bool csi_have_prev = false;
 static uint32_t csi_total = 0;
-// totali dall'ultima read()
-static uint32_t acc_n = 0;
-static int32_t acc_rssi = 0;
-static float acc_diff = 0, acc_max = 0;
-static float acc_prof[NSC];
 static esp_ping_handle_t csi_ping = NULL;
+
+static const uint8_t BCAST[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+static const uint8_t MAGIC[4] = { 'E', 'L', 'A', 'B' };
+static bool now_on = false;
+static volatile int now_period = 0;   // ms tra due pacchetti, 0 = fermo
+static TaskHandle_t now_task = NULL;
 
 // Indice della sottoportante nel buffer L-LTF (64 coppie immaginario/reale, ordine 0..31, -32..-1):
 // valide 1..26 e 38..63 (= -26..-1). 0 e' la DC, 27..37 sono di guardia.
@@ -57,16 +78,27 @@ static inline int sc_index(int j) {
     return j < 26 ? j + 1 : j + 12;
 }
 
+static int find_src(const uint8_t *mac) {
+    for (int i = 0; i < MAXSRC; i++) {
+        if (src[i].used && memcmp(src[i].mac, mac, 6) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 static void csi_cb(void *ctx, wifi_csi_info_t *info) {
     if (!info || !info->buf || info->len < 128) {
         return;
     }
-    if (memcmp(info->mac, csi_bssid, 6) != 0) {
-        return;   // solo i pacchetti del router (o del dispositivo scelto)
+    int i = find_src(info->mac);
+    if (i < 0) {
+        return;   // solo il router e le schede scelte
     }
+    src_t *s = &src[i];
     const int8_t *b = info->buf;
     float a[NSC];
-    float s = 0;
+    float tot = 0;
     for (int j = 0; j < NSC; j++) {
         int k = sc_index(j);
         if (k == 1 && info->first_word_invalid) {
@@ -74,50 +106,147 @@ static void csi_cb(void *ctx, wifi_csi_info_t *info) {
         }
         float im = b[2 * k], re = b[2 * k + 1];
         a[j] = sqrtf(re * re + im * im);
-        s += a[j];
+        tot += a[j];
     }
-    if (s < NSC) {
+    if (tot < NSC) {
         return;   // segnale vuoto
     }
-    float inv = NSC / s;
+    float inv = NSC / tot;
     float d = 0;
     for (int j = 0; j < NSC; j++) {
         a[j] *= inv;
-        if (csi_have_prev) {
-            d += fabsf(a[j] - csi_prev[j]);
+        if (s->have_prev) {
+            d += fabsf(a[j] - s->prev[j]);
         }
     }
     d /= NSC;
-    bool primo = !csi_have_prev;
-    memcpy(csi_prev, a, sizeof(a));
-    csi_have_prev = true;
+    bool primo = !s->have_prev;
+    memcpy(s->prev, a, sizeof(a));
+    s->have_prev = true;
 
     portENTER_CRITICAL(&csi_mux);
-    csi_total++;
-    acc_n++;
-    acc_rssi += info->rx_ctrl.rssi;
+    if (i == 0) {
+        csi_total++;
+    }
+    s->n++;
+    s->rssi += info->rx_ctrl.rssi;
     for (int j = 0; j < NSC; j++) {
-        acc_prof[j] += a[j];
+        s->prof[j] += a[j];
     }
     if (!primo) {
-        acc_diff += d;
-        if (d > acc_max) {
-            acc_max = d;
+        s->diff += d;
+        if (d > s->mx) {
+            s->mx = d;
         }
     }
     portEXIT_CRITICAL(&csi_mux);
 }
 
-static void csi_reset_acc(void) {
-    portENTER_CRITICAL(&csi_mux);
-    acc_n = 0;
-    acc_rssi = 0;
-    acc_diff = 0;
-    acc_max = 0;
-    memset(acc_prof, 0, sizeof(acc_prof));
-    portEXIT_CRITICAL(&csi_mux);
+static void reset_src(src_t *s) {
+    s->n = 0;
+    s->rssi = 0;
+    s->diff = 0;
+    s->mx = 0;
+    memset(s->prof, 0, sizeof(s->prof));
 }
 
+// ---------------------------------------------------------------- ESP-NOW (linee scheda-scheda)
+static void now_loop(void *arg) {
+    uint8_t pk[8];
+    uint32_t seq = 0;
+    memcpy(pk, MAGIC, 4);
+    while (now_period > 0) {
+        seq++;
+        memcpy(pk + 4, &seq, 4);
+        esp_now_send(BCAST, pk, sizeof(pk));   // se la coda e' piena salto un giro
+        vTaskDelay(pdMS_TO_TICKS(now_period));
+    }
+    now_task = NULL;
+    vTaskDelete(NULL);
+}
+
+static void mesh_stop(void) {
+    if (now_period > 0) {
+        now_period = 0;
+        for (int i = 0; i < 50 && now_task; i++) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+    if (now_on) {
+        esp_now_deinit();
+        now_on = false;
+    }
+}
+
+static mp_obj_t wificsi_mesh(size_t n_args, const mp_obj_t *args) {
+    int hz = n_args ? mp_obj_get_int(args[0]) : 20;
+    if (hz < 0 || hz > 100) {
+        mp_raise_ValueError(MP_ERROR_TEXT("hz: da 0 a 100"));
+    }
+    mesh_stop();
+    if (hz == 0) {
+        return mp_const_none;
+    }
+    esp_err_t e = esp_now_init();
+    if (e != ESP_OK) {
+        mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("wificsi: ESP-NOW (%s)"), esp_err_to_name(e));
+    }
+    now_on = true;
+    esp_now_peer_info_t p = { 0 };
+    memcpy(p.peer_addr, BCAST, 6);
+    p.channel = 0;                 // il canale del router
+    p.ifidx = WIFI_IF_STA;
+    p.encrypt = false;
+    esp_now_add_peer(&p);
+    // OFDM: i pacchetti 802.11b (1 Mbit/s, predefiniti per ESP-NOW) non hanno il CSI
+    esp_now_rate_config_t rc = { .phymode = WIFI_PHY_MODE_HT20, .rate = WIFI_PHY_RATE_MCS0_LGI, .ersu = false, .dcm = false };
+    esp_now_set_peer_rate_config(BCAST, &rc);
+    esp_now_set_wake_window(65535);   // sempre in ascolto (anche con il Bluetooth attivo)
+    now_period = 1000 / hz;
+    if (xTaskCreate(now_loop, "wificsi_now", 2560, NULL, 3, &now_task) != pdPASS) {
+        now_period = 0;
+        mesh_stop();
+        mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("wificsi: task ESP-NOW"));
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(wificsi_mesh_obj, 0, 1, wificsi_mesh);
+
+static mp_obj_t wificsi_peers(mp_obj_t lista) {
+    size_t n;
+    mp_obj_t *items;
+    mp_obj_get_array(lista, &n, &items);
+    if (n > MAXSRC - 1) {
+        mp_raise_ValueError(MP_ERROR_TEXT("al massimo 4 schede"));
+    }
+    uint8_t macs[MAXSRC - 1][6];
+    for (size_t i = 0; i < n; i++) {
+        mp_buffer_info_t bi;
+        mp_get_buffer_raise(items[i], &bi, MP_BUFFER_READ);
+        if (bi.len != 6) {
+            mp_raise_ValueError(MP_ERROR_TEXT("MAC: 6 byte"));
+        }
+        memcpy(macs[i], bi.buf, 6);
+    }
+    portENTER_CRITICAL(&csi_mux);
+    for (int i = 1; i < MAXSRC; i++) {
+        src_t *s = &src[i];
+        bool tieni = s->used && (size_t)(i - 1) < n && memcmp(s->mac, macs[i - 1], 6) == 0;
+        if (!tieni) {
+            s->used = (size_t)(i - 1) < n;
+            if (s->used) {
+                memcpy(s->mac, macs[i - 1], 6);
+            }
+            s->have_prev = false;
+            reset_src(s);
+        }
+    }
+    portEXIT_CRITICAL(&csi_mux);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(wificsi_peers_obj, wificsi_peers);
+
+// ---------------------------------------------------------------- avvio e arresto
 static void ping_stop(void) {
     if (csi_ping) {
         esp_ping_stop(csi_ping);
@@ -127,6 +256,7 @@ static void ping_stop(void) {
 }
 
 static mp_obj_t wificsi_stop(void) {
+    mesh_stop();
     ping_stop();
     if (csi_on) {
         esp_wifi_set_csi(false);
@@ -156,7 +286,11 @@ static mp_obj_t wificsi_start(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) 
     if (hz < 1 || hz > 200) {
         mp_raise_ValueError(MP_ERROR_TEXT("hz: da 1 a 200"));
     }
-    wificsi_stop();
+    ping_stop();
+    if (csi_on) {
+        esp_wifi_set_csi(false);
+        csi_on = false;
+    }
 
     wifi_ap_record_t ap;
     if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) {
@@ -167,7 +301,6 @@ static mp_obj_t wificsi_start(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) 
     if (!netif || esp_netif_get_ip_info(netif, &ipi) != ESP_OK || ipi.gw.addr == 0) {
         mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("wificsi: nessun indirizzo IP"));
     }
-    memcpy(csi_bssid, ap.bssid, 6);
 
     ip_addr_t target;
     if (args[ARG_ip].u_obj != mp_const_none) {
@@ -181,7 +314,7 @@ static mp_obj_t wificsi_start(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) 
         target = gw;
     }
 
-    // il risparmio energetico del Wi-Fi fa perdere pacchetti: lo spengo
+    // il risparmio energetico del Wi-Fi fa perdere pacchetti: lo spengo (non permesso con il Bluetooth)
     esp_wifi_set_ps(WIFI_PS_NONE);
 
     wifi_csi_config_t cfg = {
@@ -194,8 +327,14 @@ static mp_obj_t wificsi_start(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) 
         .shift = 0,
         .dump_ack_en = false,
     };
-    csi_have_prev = false;
-    csi_reset_acc();
+    portENTER_CRITICAL(&csi_mux);
+    src[0].used = true;
+    memcpy(src[0].mac, ap.bssid, 6);
+    for (int i = 0; i < MAXSRC; i++) {
+        src[i].have_prev = false;
+        reset_src(&src[i]);
+    }
+    portEXIT_CRITICAL(&csi_mux);
     check(esp_wifi_set_csi_config(&cfg), "configurazione CSI");
     check(esp_wifi_set_csi_rx_cb(csi_cb, NULL), "callback CSI");
     check(esp_wifi_set_csi(true), "avvio CSI");
@@ -216,22 +355,34 @@ static mp_obj_t wificsi_start(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) 
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(wificsi_start_obj, 0, wificsi_start);
 
-static mp_obj_t wificsi_read(void) {
+// ---------------------------------------------------------------- lettura
+static mp_obj_t wificsi_read(size_t n_args, const mp_obj_t *args) {
+    int i = 0;
+    if (n_args && args[0] != mp_const_none) {
+        mp_buffer_info_t bi;
+        mp_get_buffer_raise(args[0], &bi, MP_BUFFER_READ);
+        if (bi.len != 6) {
+            mp_raise_ValueError(MP_ERROR_TEXT("MAC: 6 byte"));
+        }
+        portENTER_CRITICAL(&csi_mux);
+        i = find_src(bi.buf);
+        portEXIT_CRITICAL(&csi_mux);
+        if (i <= 0) {
+            mp_raise_ValueError(MP_ERROR_TEXT("scheda non registrata con peers()"));
+        }
+    }
     uint32_t n;
     int32_t rssi;
     float diff, mx;
     float prof[NSC];
     portENTER_CRITICAL(&csi_mux);
-    n = acc_n;
-    rssi = acc_rssi;
-    diff = acc_diff;
-    mx = acc_max;
-    memcpy(prof, acc_prof, sizeof(prof));
-    acc_n = 0;
-    acc_rssi = 0;
-    acc_diff = 0;
-    acc_max = 0;
-    memset(acc_prof, 0, sizeof(acc_prof));
+    src_t *s = &src[i];
+    n = s->n;
+    rssi = s->rssi;
+    diff = s->diff;
+    mx = s->mx;
+    memcpy(prof, s->prof, sizeof(prof));
+    reset_src(s);
     portEXIT_CRITICAL(&csi_mux);
 
     mp_obj_t t[5];
@@ -255,7 +406,7 @@ static mp_obj_t wificsi_read(void) {
     }
     return mp_obj_new_tuple(5, t);
 }
-static MP_DEFINE_CONST_FUN_OBJ_0(wificsi_read_obj, wificsi_read);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(wificsi_read_obj, 0, 1, wificsi_read);
 
 static mp_obj_t wificsi_active(void) {
     return mp_obj_new_bool(csi_on);
@@ -272,9 +423,12 @@ static const mp_rom_map_elem_t wificsi_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&wificsi_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_stop), MP_ROM_PTR(&wificsi_stop_obj) },
     { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&wificsi_read_obj) },
+    { MP_ROM_QSTR(MP_QSTR_peers), MP_ROM_PTR(&wificsi_peers_obj) },
+    { MP_ROM_QSTR(MP_QSTR_mesh), MP_ROM_PTR(&wificsi_mesh_obj) },
     { MP_ROM_QSTR(MP_QSTR_active), MP_ROM_PTR(&wificsi_active_obj) },
     { MP_ROM_QSTR(MP_QSTR_total), MP_ROM_PTR(&wificsi_total_obj) },
     { MP_ROM_QSTR(MP_QSTR_SUBCARRIERS), MP_ROM_INT(NSC) },
+    { MP_ROM_QSTR(MP_QSTR_VERSION), MP_ROM_INT(2) },
 };
 static MP_DEFINE_CONST_DICT(wificsi_globals, wificsi_globals_table);
 
