@@ -663,11 +663,13 @@ export const PROJECTS = [
     notes: [
       'Non servono fili: basta alimentare la scheda con il caricatore USB.',
       'Installa il firmware dalla pagina Scheda › passo 1 con il computer (Chrome o Edge): il firmware giusto per la ESP32 classica viene scelto da solo. Dal telefono Android le schede con chip USB CH340/CP2102 spesso non si collegano.',
-      'Poi, sempre dalla pagina Scheda: passo 2 (runtime), Wi-Fi uguale a quello della Freenove e un nome diverso per ogni scheda (es. «Angolo» e «Porta»).',
+      'Poi, sempre dalla pagina Scheda: passo 2 (runtime) e passo 3 (lo stesso Wi-Fi della Freenove).',
+      'Nome (facoltativo): pagina Scheda › «Nome Bluetooth», in fondo (es. «ESP32-Angolo»). Se non lo cambi, sulla mappa la scheda si chiama «Scheda» più 4 lettere del suo indirizzo, diverse per ogni scheda.',
+      'Su questa scheda il Bluetooth resta spento per lasciare memoria al Wi-Fi: si comanda con il cavo USB dal computer. Caricando un altro progetto il Bluetooth torna.',
       'Carica questo progetto sulla scheda e lascialo: parte da solo a ogni accensione. Sulla Freenove resta il progetto «Sensore Wi-Fi: movimento e presenza».',
       'Aggiorna anche la Freenove con il firmware nuovo (passo 1), altrimenti non vede le linee tra le schede.',
       'Posizione: le tre schede a triangolo, in angoli diversi, a 1–2 m da terra, con la stanza in mezzo. Il router può stare dove vuoi.',
-      'LED blu della scheda: lampeggio veloce = calibrazione, acceso = collegata alla Freenove, lampeggio lento = la sta cercando.',
+      'LED blu della scheda: 3 lampeggi all’avvio = progetto partito; lampeggio lento = cerca la Freenove; acceso fisso = collegata; lampeggio veloce = calibrazione; 3 lampeggi ogni 2 secondi = problema (collega il cavo USB e leggi i messaggi nella pagina del progetto). Spento del tutto = il progetto non è partito.',
       'Dopo averle sistemate premi «Calibra» sulla Freenove: le schede aggiuntive si calibrano insieme a lei.',
     ],
     panel: [
