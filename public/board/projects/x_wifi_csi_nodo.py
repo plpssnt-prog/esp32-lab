@@ -26,6 +26,26 @@ CFG = {'L': {}}
 blu = Pin(2, Pin.OUT, value=0)
 
 
+async def prova_espnow(lab):
+    """Conta i pacchetti CSI al secondo senza e con ESP-NOW. False = ESP-NOW li fa sparire."""
+    if not hasattr(wificsi, 'diag'):
+        return True
+    conta = lambda: wificsi.diag()[0]
+    r = []
+    for hz in (0, 20):
+        wificsi.mesh(hz)
+        await asyncio.sleep_ms(1500)
+        c0 = conta()
+        await asyncio.sleep_ms(5000)
+        r.append((conta() - c0) / 5)
+    lab.log('Prova del sensore: %d pacchetti/s senza ESP-NOW, %d con ESP-NOW' % (r[0], r[1]))
+    if r[0] >= 10 and r[1] < r[0] / 3:
+        wificsi.mesh(0)
+        lab.log('ESP-NOW disturba il sensore su questa scheda: linee tra le schede spente, resta la linea verso il router')
+        return False
+    return True
+
+
 async def errore(lab, testo):
     """Problema all'avvio: lo scrive e fa 3 lampeggi veloci ogni 2 s, poi si riprova."""
     lab.send('stato', testo)
@@ -208,7 +228,8 @@ async def main(lab):
     def avvia():
         gc.collect()
         ok = wificsi.start(hz=50)
-        wificsi.mesh(20)
+        if S.get('mesh', True):
+            wificsi.mesh(20)
         S['ping'] = ok is not False        # firmware vecchio: None
         S['ping_t'] = time.ticks_ms()
         if S['ping'] and S.get('avvisato'):
@@ -243,6 +264,10 @@ async def main(lab):
             break
         except (OSError, AttributeError) as e:
             await errore(lab, 'Sensore Wi-Fi non avviato: %s %s' % (e, memoria()))
+    try:
+        S['mesh'] = await prova_espnow(lab)
+    except OSError as e:
+        lab.log('Prova del sensore non riuscita:', e)
     lab.log('Scheda aggiuntiva pronta: cerco la scheda principale…')
     if linee['R'].mu is None:
         calibra(20, True)
