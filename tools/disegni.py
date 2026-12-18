@@ -948,6 +948,56 @@ def d_wifi_csi():
     gnd_bb(P, foro, '20', 2)
 
 
+def _devkit(x, y, nome, col='#0ea5e9'):
+    """ESP32 DevKit sulla basetta con il jack, vista dall'alto (in piccolo)."""
+    c.setFillColor(HexColor('#111827')); c.roundRect(x - 34, y - 22, 68, 44, 5, stroke=0, fill=1)
+    c.setFillColor(HexColor('#1e3a8a')); c.roundRect(x - 22, y - 16, 44, 32, 3, stroke=0, fill=1)
+    c.setFillColor(HexColor('#cbd5e1')); c.rect(x - 12, y - 6, 24, 18, stroke=0, fill=1)
+    text(x, y + 1, 'ESP32', 5.5, 'SB', HexColor('#1e3a8a'), 'c')
+    c.setFillColor(HexColor('#9ca3af')); c.rect(x - 4, y - 22, 8, 6, stroke=0, fill=1)
+    c.setFillColor(HexColor(col)); c.circle(x + 16, y - 10, 2.2, stroke=0, fill=1)
+    text(x, y - 36, nome, 8, 'SB', black, 'c')
+    return (x, y)
+
+
+@disegno
+def d_wifi_csi_nodo():
+    # pianta della stanza
+    c.setFillColor(HexColor('#f8fafc')); c.setStrokeColor(HexColor('#94a3b8')); c.setLineWidth(4)
+    c.rect(40, 60, 440, 400, stroke=1, fill=1)
+    c.setStrokeColor(HexColor('#f8fafc')); c.setLineWidth(6); c.line(330, 60, 400, 60)
+    c.setStrokeColor(HexColor('#94a3b8')); c.setLineWidth(1.5); c.arc(330, -10, 470, 130, 90, 90)
+    text(365, 70, 'porta', 7, 'S', GREY, 'c')
+    text(260, 480, 'Stanza vista dall’alto: le tre schede a triangolo, la stanza in mezzo', 9, 'SB', GREY, 'c')
+    F = (110, 380); A = (420, 390); B = (120, 120); R = (420, 150)
+    linee = [(F, A), (F, B), (A, B), (F, R), (A, R), (B, R)]
+    c.setDash(5, 4)
+    for a, b in linee:
+        c.setStrokeColor(HexColor('#60a5fa')); c.setLineWidth(1.6); c.line(a[0], a[1], b[0], b[1])
+    c.setDash()
+    # Freenove
+    c.setFillColor(HexColor('#1f2937')); c.roundRect(F[0] - 22, F[1] - 30, 44, 60, 5, stroke=0, fill=1)
+    c.setFillColor(HexColor('#93c5fd')); c.rect(F[0] - 14, F[1] - 2, 28, 16, stroke=0, fill=1)
+    text(F[0], F[1] - 18, 'S3 CAM', 6, 'SB', white, 'c')
+    text(F[0], F[1] + 40, 'Freenove (principale)', 8, 'SB', black, 'c')
+    _devkit(*A, 'scheda aggiuntiva «Angolo»')
+    _devkit(*B, 'scheda aggiuntiva «Porta»')
+    # router
+    x, y = R
+    c.setStrokeColor(HexColor('#374151')); c.setLineWidth(3)
+    c.line(x - 14, y + 12, x - 20, y + 36); c.line(x + 14, y + 12, x + 20, y + 36)
+    c.setFillColor(HexColor('#374151')); c.roundRect(x - 30, y - 12, 60, 26, 6, stroke=0, fill=1)
+    c.setFillColor(HexColor('#22c55e'))
+    for i in range(4):
+        c.circle(x - 15 + i * 10, y + 1, 2.5, stroke=0, fill=1)
+    text(x, y - 28, 'router Wi-Fi', 8, 'SB', black, 'c')
+    # divano / zona
+    c.setFillColor(HexColor('#e0e7ff')); c.roundRect(220, 250, 110, 46, 10, stroke=0, fill=1)
+    text(275, 270, 'zona «Divano»', 8, 'SB', HexColor('#4338ca'), 'c')
+    text(260, 32, '6 linee Wi-Fi: chi attraversa una linea la disturba. Dall’insieme delle linee disturbate si capisce la zona.', 7.5, 'S', GREY, 'c')
+    text(260, 18, 'Alimentazione: caricatore USB da muro per ogni scheda aggiuntiva. Nessun filo da collegare.', 7.5, 'S', GREY, 'c')
+
+
 def alimentatore5v(x, y):
     c.setFillColor(HexColor('#1f2937')); c.roundRect(x, y, 70, 34, 5, stroke=0, fill=1)
     text(x + 35, y + 20, '5 V  3 A', 8, 'SB', white, 'c')

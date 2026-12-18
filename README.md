@@ -1,6 +1,6 @@
 # ESP32 Lab
 
-PWA (tema chiaro, in italiano) con **40 progetti MicroPython** per ESP32-S3, dal LED che lampeggia alla macchinina con telecamera, alla domotica (clima, antifurto, luci, telecomando IR, fughe di acqua e gas, cucina sicura con orologio, gas, fornello e telecamera, anche a batteria) all’irrigazione del terrazzo a energia solare, al sensore di movimento e presenza che usa solo il Wi-Fi del router (CSI) e allo scanner 3D di stanze e oggetti. Dal telefono scegli il progetto, vedi componenti e collegamenti, carichi il codice sulla scheda (Bluetooth o USB) e lo comandi dal pannello di controllo.
+PWA (tema chiaro, in italiano) con **41 progetti MicroPython** per ESP32-S3, dal LED che lampeggia alla macchinina con telecamera, alla domotica (clima, antifurto, luci, telecomando IR, fughe di acqua e gas, cucina sicura con orologio, gas, fornello e telecamera, anche a batteria) all’irrigazione del terrazzo a energia solare, al sensore di movimento e presenza che usa solo il Wi-Fi del router (CSI) e allo scanner 3D di stanze e oggetti. Dal telefono scegli il progetto, vedi componenti e collegamenti, carichi il codice sulla scheda (Bluetooth o USB) e lo comandi dal pannello di controllo.
 
 Scheda di riferimento: **Freenove ESP32-S3 WROOM CAM** (N8R8, fotocamera OV2640/OV3660), con i componenti del kit Elegoo UNO R3 Super Starter più alcuni componenti consigliati.
 
@@ -72,7 +72,7 @@ wrangler.jsonc                   configurazione Worker, binding RELAY e migrazio
 
 1. Crea `public/board/projects/nome.py` con `async def main(lab)`.
 2. Aggiungi la voce in `public/js/projects.js` (`PROJECTS`): livello, componenti, collegamenti, note, widget del pannello.
-3. Widget disponibili: `figura`, `cascata`, `toggle`, `slider`, `button`, `buttons`, `color`, `text`, `value`, `led`, `chart`, `pad`, `joystick`, `piano`, `matrix`, `radar`, `web`, `camera`, `scan3d` (nuvola di punti 3D, `public/js/scan3d.js`).
+3. Widget disponibili: `figura`, `cascata`, `mappa`, `toggle`, `slider`, `button`, `buttons`, `color`, `text`, `value`, `led`, `chart`, `pad`, `joystick`, `piano`, `matrix`, `radar`, `web`, `camera`, `scan3d` (nuvola di punti 3D, `public/js/scan3d.js`).
 4. Se aggiungi file, aggiornali nell'elenco `SHELL` di `sw.js` e incrementa `VERSION`.
 
 ## Disegni e PDF
@@ -92,7 +92,8 @@ Progetto `x_wifi_csi.py` (livello 7): movimento e presenza di persone usando sol
 - In Python: calibrazione a stanza vuota (media e deviazione standard della variazione, profilo medio), movimento = variazione sopra `media + k·dev.std` per 0,5 s, presenza = movimento recente oppure profilo diverso dalla stanza vuota per più di 3 s; il profilo di riferimento segue lentamente i cambiamenti dopo 5 minuti di stanza vuota.
 - Disegni nella PWA (`public/js/wifiviz.js`): widget `figura` (omino animato secondo `mov`/`soglia`/`pres`: fermo, cammina, movimento forte; non la posizione vera) e `cascata` (chiave `csi`: profilo di 52 byte in esadecimale 4 volte al secondo, mostrato come variazioni rispetto a una media lenta oppure come forma del segnale).
 - Il runtime 1.5 segnala `csi` in `info`: la PWA avvisa se il firmware non ha il modulo.
-- Compilazione: `firmware/build.sh` (ESP-IDF v5.5.1, MicroPython v1.27.0, camera-API v0.6.2, mp_jpeg fissato a un commit, `CONFIG_ESP_WIFI_CSI_ENABLED=y`). GitHub Actions (`.github/workflows/firmware.yml`) lo esegue a ogni modifica di `firmware/` e salva il `.bin` in `public/fw/`.
+- **Più schede** (progetto `x_wifi_csi_nodo.py`, «scheda aggiuntiva», per ESP32 classiche DevKit): `wificsi.mesh(hz=20)` manda pacchetti ESP-NOW in broadcast (HT20 MCS0, quindi OFDM con CSI) e `wificsi.peers([mac, …])` registra fino a 4 schede; `wificsi.read(mac)` legge la linea verso quella scheda. Le schede si trovano con UDP broadcast sulla porta 5005 (JSON `t:'csi'` con le linee `[mov/soglia, dev/soglia, pacchetti/s]`); la Freenove è la principale, unisce le linee (6 con 3 schede), fa partire la calibrazione di tutte e imposta la sensibilità. Zone: vettore di disturbo delle linee confrontato per similarità coseno con le zone imparate (30 s di cammino per zona, servono ≥ 3 linee). Widget `mappa` (chiave `rete`: schede, linee colorate, omino e nome della zona; i pallini si spostano e la posizione resta nel telefono). Con ≥ 3 linee l’antifurto chiede due conferme.
+- Compilazione: `firmware/build.sh [cartella] [s3|esp32|tutti]` (ESP-IDF v5.5.1, MicroPython v1.27.0, camera-API v0.6.2, mp_jpeg fissato a un commit, `CONFIG_ESP_WIFI_CSI_ENABLED=y`): `micropython-cam-csi-freenove-s3.bin` (S3, scritto a 0x0) e `micropython-csi-esp32.bin` (ESP32 classica `ESP32_GENERIC`, solo wificsi, scritto a 0x1000). `flash.js` sceglie il file in base al chip. GitHub Actions (`.github/workflows/firmware.yml`) li compila a ogni modifica di `firmware/` e li salva in `public/fw/`.
 
 ## Scanner 3D
 

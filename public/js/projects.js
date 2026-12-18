@@ -4,7 +4,8 @@
 export const BOARD = {
   name: 'Freenove ESP32-S3 WROOM CAM',
   firmware: 'fw/micropython-cam-csi-freenove-s3.bin',
-  firmwareInfo: 'MicroPython 1.27 + fotocamera (cnadler86/micropython-camera-API v0.6.2, build FREENOVE_ESP32S3_CAM) + sensore Wi-Fi CSI (modulo wificsi)',
+  firmwareEsp32: 'fw/micropython-csi-esp32.bin',   // ESP32 classiche (schede aggiuntive del sensore Wi-Fi)
+  firmwareInfo: 'MicroPython 1.27 + fotocamera (cnadler86/micropython-camera-API v0.6.2, build FREENOVE_ESP32S3_CAM) + sensore Wi-Fi CSI (modulo wificsi); per le ESP32 classiche MicroPython 1.27 + wificsi, senza fotocamera',
 };
 
 // Mappa dei pin usati da tutti i progetti (cosi' i collegamenti restano coerenti)
@@ -76,6 +77,8 @@ export const PARTS = {
   drip: { name: 'Kit microirrigazione + tanica 20–30 L', src: 'acquisto', note: 'Tubo 4/6 mm, raccordi a T, gocciolatori regolabili, tappi' },
   box: { name: 'Scatola stagna IP65, pressacavi, morsetti e fusibile 3 A', src: 'acquisto' },
   bme280: { name: 'Sensore BME280 I2C (temperatura, umidità, pressione)', src: 'consigliato', note: 'Prendi il BME280: il BMP280, simile e più economico, non misura l’umidità. Senza, il progetto usa il DHT11 del kit' },
+  esp32dev: { name: 'ESP32 DevKit (ESP32-WROOM-32), anche su scheda di espansione', src: 'acquisto', note: 'La ESP32 «classica» senza fotocamera: va bene quella con la basetta col jack e i morsetti. Per il sensore Wi-Fi ne servono 2 oltre alla Freenove' },
+  usbwall: { name: 'Caricatore USB da muro (5 V, 1 A) e cavo USB', src: 'acquisto', note: 'Uno per ogni scheda aggiuntiva. Il cavo deve entrare nella presa della scheda (micro-USB o USB-C)' },
   reed: { name: 'Contatti magnetici per porte e finestre (MC-38, 2 pezzi)', src: 'consigliato', note: 'Due fili: il contatto è chiuso quando il magnete è vicino' },
   strip: { name: 'Striscia LED WS2812B 5 V, 60 LED/m (1 metro)', src: 'acquisto', note: 'Detta anche «NeoPixel»: ogni LED si colora da solo. Prendi la versione a 5 V' },
   psu5v: { name: 'Alimentatore 5 V 3–4 A con adattatore jack → morsetti', src: 'acquisto', note: 'Per 60 LED bastano 3 A: il programma limita la luminosità alla corrente impostata' },
@@ -618,11 +621,15 @@ export const PROJECTS = [
       'Rifai la calibrazione se sposti la scheda, il router o i mobili.',
       'Falsi allarmi? Abbassa la sensibilità. Non vede chi entra? Alzala o avvicina la scheda al punto di passaggio.',
       'Sensore e Bluetooth condividono l’antenna: con il telefono collegato via Bluetooth i pacchetti al secondo calano un po’.',
+      'Con altre 2 schede ESP32 (progetto «Sensore Wi-Fi: scheda aggiuntiva») le linee diventano 6 invece di 1: la mappa mostra in quale zona della stanza si trova la persona e l’antifurto chiede due conferme, quindi meno falsi allarmi.',
+      'Zone: con le 3 schede accese e calibrate, scrivi il nome di una zona (es. «Divano»), premi Invia e cammina lì per 30 s. Ripeti per ogni zona.',
       'È un progetto didattico: non sostituisce un antifurto certificato.',
     ],
     panel: [
       { type: 'value', key: 'stato', label: 'Stanza', big: true },
       { type: 'figura', label: 'Nella stanza' },
+      { type: 'mappa', key: 'rete', label: 'Mappa della stanza (con le schede aggiuntive)' },
+      { type: 'value', key: 'schede', label: 'Schede' },
       { type: 'led', key: 'pres', label: 'Qualcuno c’è' },
       { type: 'led', key: 'moto', label: 'Movimento adesso' },
       { type: 'chart', key: 'mov', label: 'Movimento', min: 0 },
@@ -639,9 +646,36 @@ export const PROJECTS = [
       { type: 'slider', id: 'uscita', label: 'Tempo per uscire (antifurto e calibrazione)', min: 10, max: 120, step: 5, value: 30, unit: 's' },
       { type: 'slider', id: 'sirena', label: 'Durata della sirena', min: 0, max: 300, step: 10, value: 60, unit: 's' },
       { type: 'toggle', id: 'suono', label: 'Suoni e sirena dal buzzer', value: true },
+      { type: 'text', id: 'zona', label: 'Impara una zona: nome, poi cammina lì 30 s', placeholder: 'Divano' },
+      { type: 'value', key: 'zone', label: 'Zone imparate' },
+      { type: 'button', id: 'zone_cancella', label: 'Cancella le zone', v: 1 },
       { type: 'value', key: 'pk', label: 'Pacchetti al secondo dal router' },
       { type: 'value', key: 'rssi', label: 'Segnale del router (dBm)' },
       { type: 'web', label: 'Grafico ed eventi' },
+    ],
+  },
+  {
+    id: 'wifi_csi_nodo', level: 7, title: 'Sensore Wi-Fi: scheda aggiuntiva', time: '15 min', file: 'x_wifi_csi_nodo.py', wifi: true, csi: true, buy: true,
+    summary: 'Una ESP32 in più per il sensore Wi-Fi: si mette in un altro angolo della stanza e misura il segnale verso il router e verso le altre schede. Con due schede aggiuntive il sensore capisce in quale zona della stanza sei.',
+    learn: ['Più linee Wi-Fi = più punti di vista sulla stanza', 'ESP-NOW: le schede si mandano pacchetti tra loro senza router', 'Le schede si trovano da sole sulla rete (UDP broadcast)', 'Lo stesso firmware su due chip diversi (ESP32-S3 ed ESP32)'],
+    parts: ['esp32dev', 'usbwall'],
+    wiring: [],
+    notes: [
+      'Non servono fili: basta alimentare la scheda con il caricatore USB.',
+      'Installa il firmware dalla pagina Scheda › passo 1 con il computer (Chrome o Edge): il firmware giusto per la ESP32 classica viene scelto da solo. Dal telefono Android le schede con chip USB CH340/CP2102 spesso non si collegano.',
+      'Poi, sempre dalla pagina Scheda: passo 2 (runtime), Wi-Fi uguale a quello della Freenove e un nome diverso per ogni scheda (es. «Angolo» e «Porta»).',
+      'Carica questo progetto sulla scheda e lascialo: parte da solo a ogni accensione. Sulla Freenove resta il progetto «Sensore Wi-Fi: movimento e presenza».',
+      'Aggiorna anche la Freenove con il firmware nuovo (passo 1), altrimenti non vede le linee tra le schede.',
+      'Posizione: le tre schede a triangolo, in angoli diversi, a 1–2 m da terra, con la stanza in mezzo. Il router può stare dove vuoi.',
+      'LED blu della scheda: lampeggio veloce = calibrazione, acceso = collegata alla Freenove, lampeggio lento = la sta cercando.',
+      'Dopo averle sistemate premi «Calibra» sulla Freenove: le schede aggiuntive si calibrano insieme a lei.',
+    ],
+    panel: [
+      { type: 'value', key: 'stato', label: 'Stato', big: true },
+      { type: 'value', key: 'principale', label: 'Scheda principale' },
+      { type: 'value', key: 'linee', label: 'Linee misurate' },
+      { type: 'chart', key: 'mov', label: 'Movimento (linea verso il router)', min: 0 },
+      { type: 'button', id: 'calibra', label: 'Calibra solo questa scheda (stanza vuota)', v: 1 },
     ],
   },
   {

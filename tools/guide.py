@@ -478,7 +478,9 @@ def cosa_serve(p, D):
             name = 'il 5 V per i componenti: alimentatore 7–12 V nel jack della breakout oppure il modulo di alimentazione del kit'
         tag = {'kit': 'kit Elegoo', 'acquisto': 'a parte', 'consigliato': 'a parte'}[it['src']]
         out.append((name, tag))
-    if 'cable' not in p['parts']:
+    if 'esp32dev' in p['parts']:
+        out.append(('un cavo USB dati per la ESP32 e il PC con Chrome (solo per installare)', 'a parte'))
+    elif 'cable' not in p['parts']:
         out.append(('il cavo USB-C dati (e il telefono con ESP32 Lab)', 'a parte'))
     return out
 

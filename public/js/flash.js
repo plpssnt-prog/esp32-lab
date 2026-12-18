@@ -24,13 +24,20 @@ export async function flashFirmware({ url, eraseAll = true, log, progress, webus
     log('Collegamento al chip…');
     const chip = await loader.main();
     log('Chip: ' + chip);
-    if (!/ESP32-S3/i.test(chip)) throw new Error('Questo firmware è per ESP32-S3, trovato: ' + chip);
+    // url: un indirizzo (solo ESP32-S3) oppure { s3, esp32 } per scegliere in base al chip
+    const urls = typeof url === 'string' ? { s3: url } : url;
+    let fw, address;
+    const nome = (loader.chip && loader.chip.CHIP_NAME) || '';
+    if (nome === 'ESP32-S3' || /ESP32-S3/i.test(chip)) { fw = urls.s3; address = 0x0; }
+    else if (nome === 'ESP32') { fw = urls.esp32; address = 0x1000; }
+    if (!fw) throw new Error('Per questo chip non c’è un firmware ESP32 Lab: ' + chip + ' (supportati: ESP32-S3 e ESP32 classica)');
+    log(address ? 'Firmware per ESP32 classica (senza fotocamera)' : 'Firmware per ESP32-S3 con fotocamera');
     log('Scarico il firmware…');
-    const data = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    const data = new Uint8Array(await (await fetch(fw)).arrayBuffer());
     log('Firmware: ' + (data.length / 1024).toFixed(0) + ' KB');
     if (eraseAll) log('Cancello la memoria (circa 30 secondi)…');
     await loader.writeFlash({
-      fileArray: [{ data, address: 0x0 }],
+      fileArray: [{ data, address }],
       flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep',
       eraseAll, compress: true,
       reportProgress: (i, written, total) => progress(written / total),

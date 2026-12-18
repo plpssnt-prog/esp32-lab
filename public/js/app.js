@@ -519,13 +519,14 @@ async function boardPage() {
         h('li', {}, 'Premi «Installa MicroPython» e scegli la scheda nella finestra di Chrome. Se non compare o il chip non risponde, prova l’altra porta (UART).'),
         h('li', {}, 'Alla fine premi RST sulla scheda, poi passa al passo 2.'),
       ),
+      h('p', { class: 'hint' }, 'ESP32 «classica» (DevKit ESP32-WROOM-32, es. le schede aggiuntive del sensore Wi-Fi): stesso pulsante, il firmware giusto (senza fotocamera) viene scelto da solo. Ha una porta USB sola; se Chrome non la vede, installa il driver CH340 o CP2102 e su Debian aggiungi l’utente al gruppo dialout. Se resta in «Connecting…», tieni premuto BOOT finché non parte.'),
       h('label', { class: 'w-toggle' }, h('span', {}, 'Cancella tutta la memoria prima (consigliato la prima volta)'), erase),
       h('button', { class: 'btn', onclick: () => guard(async () => {
         if (conn.kind === 'usb') await conn.disconnect();
         flashLog.textContent = '';
         const { flashFirmware } = await import('./flash.js');
         await flashFirmware({
-          url: BOARD.firmware, eraseAll: erase.checked,
+          url: { s3: BOARD.firmware, esp32: BOARD.firmwareEsp32 }, eraseAll: erase.checked,
           log: (s) => { flashLog.textContent += s + '\n'; flashLog.scrollTop = flashLog.scrollHeight; },
           progress: (f) => { flashBar.firstChild.style.width = (f * 100).toFixed(1) + '%'; },
         });
@@ -537,7 +538,7 @@ async function boardPage() {
           flashLog.textContent = '';
           const { flashFirmware } = await import('./flash.js');
           await flashFirmware({
-            url: BOARD.firmware, eraseAll: erase.checked, webusb: true,
+            url: { s3: BOARD.firmware, esp32: BOARD.firmwareEsp32 }, eraseAll: erase.checked, webusb: true,
             log: (s) => { flashLog.textContent += s + '\n'; flashLog.scrollTop = flashLog.scrollHeight; },
             progress: (f) => { flashBar.firstChild.style.width = (f * 100).toFixed(1) + '%'; },
           });
