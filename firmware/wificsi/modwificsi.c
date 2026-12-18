@@ -349,9 +349,20 @@ static mp_obj_t wificsi_start(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) 
     pc.task_stack_size = 3072;
     pc.task_prio = 2;
     esp_ping_callbacks_t cbs = { 0 };
-    check(esp_ping_new_session(&pc, &cbs, &csi_ping), "sessione ping");
-    check(esp_ping_start(csi_ping), "avvio ping");
-    return mp_const_none;
+    // Il ping serve solo per la linea verso il router. Se manca memoria o un socket
+    // (succede sulle ESP32 senza PSRAM) il CSI resta acceso: le linee tra le schede
+    // (ESP-NOW) funzionano lo stesso. Restituisce True se il ping e' partito.
+    for (int prova = 0; prova < 3; prova++) {
+        if (esp_ping_new_session(&pc, &cbs, &csi_ping) == ESP_OK) {
+            if (esp_ping_start(csi_ping) == ESP_OK) {
+                return mp_const_true;
+            }
+            ping_stop();
+        }
+        csi_ping = NULL;
+        vTaskDelay(pdMS_TO_TICKS(300));
+    }
+    return mp_const_false;
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(wificsi_start_obj, 0, wificsi_start);
 
@@ -428,7 +439,7 @@ static const mp_rom_map_elem_t wificsi_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_active), MP_ROM_PTR(&wificsi_active_obj) },
     { MP_ROM_QSTR(MP_QSTR_total), MP_ROM_PTR(&wificsi_total_obj) },
     { MP_ROM_QSTR(MP_QSTR_SUBCARRIERS), MP_ROM_INT(NSC) },
-    { MP_ROM_QSTR(MP_QSTR_VERSION), MP_ROM_INT(2) },
+    { MP_ROM_QSTR(MP_QSTR_VERSION), MP_ROM_INT(3) },
 };
 static MP_DEFINE_CONST_DICT(wificsi_globals, wificsi_globals_table);
 

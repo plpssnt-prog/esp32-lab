@@ -10,7 +10,7 @@
 # la principale, resta acceso quando tutto va, lampeggia veloce durante la calibrazione.
 from machine import Pin
 from array import array
-import asyncio, time, json, binascii, socket, network
+import asyncio, time, json, binascii, socket, network, gc
 
 try:
     import wificsi
@@ -169,6 +169,7 @@ async def main(lab):
     MIO = binascii.hexlify(wlan.config('mac')).decode()
     a, m = wlan.ifconfig()[0:2]
     bcast = '.'.join(str(int(x) | (~int(y) & 255)) for x, y in zip(a.split('.'), m.split('.')))
+    gc.collect()
     sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         sk.setsockopt(socket.SOL_SOCKET, getattr(socket, 'SO_BROADCAST', 0x20), 1)
@@ -182,9 +183,27 @@ async def main(lab):
         linee['R'].carica(CFG['L']['R'])
     altre = {}                              # id -> ms dell'ultimo messaggio
 
+    def memoria():
+        try:
+            import esp32
+            h = esp32.idf_heap_info(esp32.HEAP_DATA)
+            return 'RAM libera %d KB (blocco max %d KB), Python %d KB' % (
+                sum(x[1] for x in h) // 1024, max(x[2] for x in h) // 1024, gc.mem_free() // 1024)
+        except Exception:
+            return ''
+
     def avvia():
-        wificsi.start(hz=50)
+        gc.collect()
+        ok = wificsi.start(hz=50)
         wificsi.mesh(20)
+        S['ping'] = ok is not False        # firmware vecchio: None
+        S['ping_t'] = time.ticks_ms()
+        if S['ping'] and S.get('avvisato'):
+            S['avvisato'] = False
+            lab.log('Linea verso il router avviata')
+        if not S['ping'] and not S.get('avvisato'):
+            S['avvisato'] = True
+            lab.log('Linea verso il router non avviata (poca memoria o socket): uso solo le linee tra le schede. ' + memoria())
 
     def aggiorna_peers():
         vivi = sorted(altre)[:4]
@@ -208,7 +227,7 @@ async def main(lab):
     try:
         avvia()
     except (OSError, AttributeError) as e:
-        lab.log('Sensore Wi-Fi non avviato (firmware da aggiornare?):', e)
+        lab.log('Sensore Wi-Fi non avviato:', e, memoria())
         return
     lab.log('Scheda aggiuntiva %s pronta: cerco la scheda principale…' % MIO[-6:])
     if linee['R'].mu is None:
@@ -276,7 +295,7 @@ async def main(lab):
                 L = {k: [round(l.rm(), 2), round(l.rd(), 2), l.pk_s]
                      for k, l in linee.items() if l.mu is not None}
                 msg = {'t': 'csi', 'id': MIO, 'n': lab.name, 'L': L,
-                       'ok': 1 if linee['R'].mu is not None and not S['cal'] else 0}
+                       'ok': 1 if L and not S['cal'] else 0}
                 try:
                     sk.sendto(json.dumps(msg).encode(), (bcast, PORTA))
                 except OSError:
@@ -284,7 +303,12 @@ async def main(lab):
                 lab.send('mov', round(linee['R'].mov, 1))
                 lab.send('stato', 'Calibrazione…' if S['cal'] else
                          ('Collegata alla principale' if S['princ'] else 'Cerco la scheda principale…'))
-            if linee['R'].zero and linee['R'].zero % 80 == 79:
+            # senza ping riprovo dopo 30 s, poi ogni 5 minuti (mai durante la calibrazione)
+            attesa = 30000 if S.get('tentativi', 0) < 3 else 300000
+            riprova = not S['ping'] and not S['cal'] and time.ticks_diff(ora, S['ping_t']) > attesa
+            if riprova:
+                S['tentativi'] = S.get('tentativi', 0) + 1
+            if riprova or (S['ping'] and linee['R'].zero and linee['R'].zero % 80 == 79):
                 try:
                     wificsi.stop()
                     if await lab.wifi():
