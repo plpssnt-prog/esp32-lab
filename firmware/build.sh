@@ -53,12 +53,16 @@ fi
 
 if [ "$QUALI" = tutti ] || [ "$QUALI" = esp32 ]; then
   make BOARD=ESP32_GENERIC submodules
+  # meno RAM per Wi-Fi e Bluetooth: senza PSRAM servono tutti e due insieme al Python
+  GEN=boards/ESP32_GENERIC/mpconfigboard.cmake
+  grep -q sdkconfig.esp32 $GEN || sed -i "s#boards/sdkconfig.ble#boards/sdkconfig.ble\n    $REPO/firmware/sdkconfig.esp32#" $GEN
   idf.py -D MICROPY_BOARD=ESP32_GENERIC \
     -D USER_C_MODULES="$REPO/firmware/user_modules.cmake" -B build-lab-esp32 build
   cd build-lab-esp32
   python ../makeimg.py sdkconfig bootloader/bootloader.bin partition_table/partition-table.bin \
     micropython.bin firmware.bin micropython.uf2
   grep -q '^CONFIG_ESP_WIFI_CSI_ENABLED=y' sdkconfig || { echo "CSI non attivo nella configurazione"; exit 1; }
+  grep -q '^CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6' sdkconfig || { echo "sdkconfig.esp32 non applicato"; exit 1; }
   cp firmware.bin "$REPO/public/fw/micropython-csi-esp32.bin"
   ls -l "$REPO/public/fw/micropython-csi-esp32.bin"
   cd "$MPY"
