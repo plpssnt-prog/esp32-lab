@@ -366,6 +366,26 @@ async def orologio():
 
 
 # ---------------------------------------------------------------- programma
+
+async def prova_espnow(lab):
+    """Conta i pacchetti CSI al secondo senza e con ESP-NOW. False = ESP-NOW li fa sparire."""
+    if not hasattr(wificsi, 'diag'):
+        return True
+    conta = lambda: wificsi.diag()[0]
+    r = []
+    for hz in (0, 20):
+        wificsi.mesh(hz)
+        await asyncio.sleep_ms(1500)
+        c0 = conta()
+        await asyncio.sleep_ms(5000)
+        r.append((conta() - c0) / 5)
+    lab.log('Prova del sensore: %d pacchetti/s senza ESP-NOW, %d con ESP-NOW' % (r[0], r[1]))
+    if r[0] >= 10 and r[1] < r[0] / 3:
+        wificsi.mesh(0)
+        lab.log('ESP-NOW disturba il sensore su questa scheda: linee tra le schede spente, resta la linea verso il router')
+        return False
+    return True
+
 async def main(lab):
     carica()
     for k in ('sens', 'ritardo', 'uscita', 'sirena', 'luce', 'suono'):
@@ -422,7 +442,8 @@ async def main(lab):
         if wificsi.start(hz=50) is False:
             lab.log('Ping al router non avviato (poca memoria?): restano le linee con le altre schede')
         try:
-            wificsi.mesh(20)                 # pacchetti per le altre schede (linee scheda-scheda)
+            if S.get('mesh', True):
+                wificsi.mesh(20)             # pacchetti per le altre schede (linee scheda-scheda)
         except (OSError, AttributeError) as e:
             lab.log('Linee tra le schede non disponibili:', e)
         lab.log('Sensore Wi-Fi avviato: 50 richieste al secondo al router')
@@ -475,6 +496,7 @@ async def main(lab):
                 b, _ = sk.recvfrom(600)
             except OSError:
                 break
+            S['rx'] = S.get('rx', 0) + 1
             try:
                 d = json.loads(b.decode())
             except (ValueError, UnicodeError):
@@ -508,6 +530,7 @@ async def main(lab):
              'cs': S['cal_seq'] if S['stato'] == 'calibrazione' and not S['provvisoria'] else 0,
              'cd': max(0, time.ticks_diff(S['cal_fine'], time.ticks_ms()) // 1000) if S['stato'] == 'calibrazione' else 0}
         b = json.dumps(d).encode()
+        S['tx'] = S.get('tx', 0) + 1
         for dove in (bcast, '255.255.255.255'):
             try:
                 sk.sendto(b, (dove, PORTA))
@@ -545,6 +568,10 @@ async def main(lab):
         lab.log('Sensore Wi-Fi non avviato:', e)
         return
 
+    try:
+        S['mesh'] = await prova_espnow(lab)
+    except (OSError, AttributeError) as e:
+        lab.log('Prova del sensore non riuscita:', e)
     if linee['R'].mu is None:
         lab.log('Prima volta: calibrazione automatica di 20 secondi (muoviti poco)')
         inizia_calibrazione(20, True)
@@ -618,6 +645,12 @@ async def main(lab):
             if giro % 2 == 0:
                 ricevi()
                 manda()
+            if giro % 120 == 60 and not NODI and S.get('diag', 0) < 4:
+                S['diag'] = S.get('diag', 0) + 1
+                d_ = wificsi.diag() if hasattr(wificsi, 'diag') else None
+                lab.log('Diagnosi: nessuna scheda aggiuntiva. Io sono %s, messaggi inviati %d, ricevuti %d%s' % (
+                    a, S.get('tx', 0), S.get('rx', 0),
+                    ', CSI visti %d, ping %d/%d' % (d_[0], d_[6], d_[5]) if d_ else ''))
 
             if R.zero == 12:
                 lab.send('stato', 'Nessuna risposta dal router')
