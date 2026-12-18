@@ -26,6 +26,17 @@ CFG = {'L': {}}
 blu = Pin(2, Pin.OUT, value=0)
 
 
+async def errore(lab, testo):
+    """Problema all'avvio: lo scrive e fa 3 lampeggi veloci ogni 2 s, poi si riprova."""
+    lab.send('stato', testo)
+    lab.log(testo)
+    for _ in range(7):
+        for _ in range(3):
+            blu.value(1); await asyncio.sleep_ms(100)
+            blu.value(0); await asyncio.sleep_ms(150)
+        await asyncio.sleep_ms(1250)
+
+
 def scarto(P, P0):
     """Quanto la forma del segnale differisce dalla stanza vuota (0 = identica)."""
     t = 0.0
@@ -157,18 +168,20 @@ async def main(lab):
     S = {'cal': False, 'prov': False, 'fine': 0, 'meta': 0, 'cs': 0, 'princ': None, 'princ_t': 0}
     lab.on('calibra', lambda v: S.update(chiesta=True))
 
-    if wificsi is None:
-        lab.send('stato', 'Firmware senza CSI')
-        lab.log('Questo firmware non ha il sensore Wi-Fi: installa il firmware dalla pagina Scheda (passo 1).')
-        return
-    if not await lab.wifi():
-        lab.send('stato', 'Wi-Fi non collegato')
-        lab.log('Serve lo stesso Wi-Fi della scheda principale: impostalo nella pagina Scheda')
-        return
+    for _ in range(3):                      # 3 lampeggi: il progetto e' partito
+        blu.value(1); await asyncio.sleep_ms(80)
+        blu.value(0); await asyncio.sleep_ms(120)
+    while wificsi is None:
+        await errore(lab, 'Firmware senza sensore Wi-Fi: reinstallalo dalla pagina Scheda (passo 1)')
+    while not await lab.wifi():
+        await errore(lab, 'Wi-Fi non collegato: imposta lo stesso Wi-Fi della principale (pagina Scheda, passo 3)')
     wlan = network.WLAN(network.STA_IF)
     MIO = binascii.hexlify(wlan.config('mac')).decode()
     a, m = wlan.ifconfig()[0:2]
     bcast = '.'.join(str(int(x) | (~int(y) & 255)) for x, y in zip(a.split('.'), m.split('.')))
+    # nome mostrato sulla mappa: se non e' stato cambiato, uno diverso per ogni scheda
+    NOME = lab.name if lab.name not in ('ESP32-Lab', '') else 'Scheda ' + MIO[-4:].upper()
+    lab.log('Questa scheda: %s (indirizzo %s, Wi-Fi %s)' % (NOME, a, MIO[-6:]))
     gc.collect()
     sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -224,12 +237,13 @@ async def main(lab):
         for l in linee.values():
             l.inizia_cal()
 
-    try:
-        avvia()
-    except (OSError, AttributeError) as e:
-        lab.log('Sensore Wi-Fi non avviato:', e, memoria())
-        return
-    lab.log('Scheda aggiuntiva %s pronta: cerco la scheda principale…' % MIO[-6:])
+    while True:
+        try:
+            avvia()
+            break
+        except (OSError, AttributeError) as e:
+            await errore(lab, 'Sensore Wi-Fi non avviato: %s %s' % (e, memoria()))
+    lab.log('Scheda aggiuntiva pronta: cerco la scheda principale…')
     if linee['R'].mu is None:
         calibra(20, True)
 
@@ -294,12 +308,16 @@ async def main(lab):
             if giro % 2 == 0:
                 L = {k: [round(l.rm(), 2), round(l.rd(), 2), l.pk_s]
                      for k, l in linee.items() if l.mu is not None}
-                msg = {'t': 'csi', 'id': MIO, 'n': lab.name, 'L': L,
+                msg = {'t': 'csi', 'id': MIO, 'n': NOME, 'L': L,
                        'ok': 1 if L and not S['cal'] else 0}
-                try:
-                    sk.sendto(json.dumps(msg).encode(), (bcast, PORTA))
-                except OSError:
-                    pass
+                b = json.dumps(msg).encode()
+                for dove in (bcast, '255.255.255.255'):
+                    try:
+                        sk.sendto(b, (dove, PORTA))
+                    except OSError as e:
+                        if not S.get('err_invio'):
+                            S['err_invio'] = True
+                            lab.log('Invio alle altre schede non riuscito (%s): %s' % (dove, e))
                 lab.send('mov', round(linee['R'].mov, 1))
                 lab.send('stato', 'Calibrazione…' if S['cal'] else
                          ('Collegata alla principale' if S['princ'] else 'Cerco la scheda principale…'))

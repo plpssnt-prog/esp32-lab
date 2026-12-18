@@ -7,7 +7,7 @@
 import sys, gc, os, json, time, machine, binascii
 import asyncio
 
-VER = '1.6'
+VER = '1.7'
 CFG = 'lab.json'
 NUS = '6E400001-B5A3-F393-E0A9-E50E24DCCA9E'
 NUS_TX = '6E400003-B5A3-F393-E0A9-E50E24DCCA9E'
@@ -139,6 +139,12 @@ class Lab:
         # ("WiFi Out of Memory").
         if self.cfg.get('ssid'):
             self._wifi_on()
+        # ESP32 classica (senza PSRAM) come scheda aggiuntiva del sensore Wi-Fi: niente Bluetooth,
+        # serve tutta la memoria per Wi-Fi, CSI ed ESP-NOW. Si comanda via USB; caricando un
+        # altro progetto il Bluetooth torna.
+        if sys.implementation._machine.endswith('with ESP32') and self.cfg.get('app_id') == 'wifi_csi_nodo':
+            print('Bluetooth spento: scheda aggiuntiva del sensore Wi-Fi (usa il cavo USB)')
+            return
         try:
             self.ble = BLEUart(self.name)
         except Exception as e:

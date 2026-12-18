@@ -507,10 +507,14 @@ async def main(lab):
              'ok': 1 if S['stato'] == 'attivo' else 0,
              'cs': S['cal_seq'] if S['stato'] == 'calibrazione' and not S['provvisoria'] else 0,
              'cd': max(0, time.ticks_diff(S['cal_fine'], time.ticks_ms()) // 1000) if S['stato'] == 'calibrazione' else 0}
-        try:
-            sk.sendto(json.dumps(d).encode(), (bcast, PORTA))
-        except OSError:
-            pass
+        b = json.dumps(d).encode()
+        for dove in (bcast, '255.255.255.255'):
+            try:
+                sk.sendto(b, (dove, PORTA))
+            except OSError as e:
+                if not S.get('err_invio'):
+                    S['err_invio'] = True
+                    lab.log('Invio alle schede aggiuntive non riuscito (%s): %s' % (dove, e))
 
     def rete():
         """Tutte le linee (proprie e delle altre schede): chiave -> [movimento, differenza] rispetto alle soglie."""
