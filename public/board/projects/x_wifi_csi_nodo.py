@@ -216,6 +216,12 @@ async def main(lab):
         linee['R'].carica(CFG['L']['R'])
     altre = {}                              # id -> ms dell'ultimo messaggio
 
+    def canale():
+        try:
+            return wlan.config('channel')
+        except Exception:
+            return '?'
+
     def memoria():
         try:
             import esp32
@@ -327,13 +333,18 @@ async def main(lab):
                 if giro % 60 == 0 and S.get('diag', 0) < 8 and (linee['R'].pk_s == 0 or not S['princ']):
                     S['diag'] = S.get('diag', 0) + 1
                     try:
-                        cb, corti, altri, vuoti, mac, tx, rx, bssid = wificsi.diag()
-                        lab.log('Diagnosi: CSI visti %d (corti %d, da altri %d, vuoti %d; ultimo altro %s), router %s, '
-                                'ping %d inviati %d risposte, messaggi UDP ricevuti %d' % (
-                                    cb, corti, altri, vuoti, binascii.hexlify(mac).decode(),
-                                    binascii.hexlify(bssid).decode(), tx, rx, S.get('rx', 0)))
+                        dg = wificsi.diag()
+                        cb, corti, altri, vuoti, mac, tx, rx, bssid = dg[:8]
+                        extra = ', di cui 11n %d, STBC %d, ultimo MCS %d, RSSI %d' % dg[8:12] if len(dg) >= 12 else ''
+                        lab.log('Diagnosi: CSI visti %d (corti %d, da altri %d, vuoti %d; ultimo altro %s%s), router %s, '
+                                'ping %d inviati %d risposte, messaggi UDP ricevuti %d, Wi-Fi %d dBm canale %s' % (
+                                    cb, corti, altri, vuoti, binascii.hexlify(mac).decode(), extra,
+                                    binascii.hexlify(bssid).decode(), tx, rx, S.get('rx', 0),
+                                    wlan.status('rssi'), canale()))
                     except AttributeError:
                         lab.log('Diagnosi: firmware senza wificsi.diag (reinstalla il passo 1)')
+                    except Exception as e:
+                        lab.log('Diagnosi non riuscita:', e)
                 lab.send('linee', ' · '.join('%s %d/s' % ('router' if k == 'R' else k[-4:], l.pk_s)
                                               for k, l in linee.items()))
             if S['cal'] and time.ticks_diff(S['fine'], ora) <= 0:

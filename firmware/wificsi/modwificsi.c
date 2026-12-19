@@ -67,6 +67,8 @@ static uint32_t csi_total = 0;
 // diagnostica: pacchetti CSI visti in tutto e scartati, con il motivo
 static uint32_t dg_cb = 0, dg_corti = 0, dg_altri = 0, dg_vuoti = 0;
 static uint8_t dg_mac[6];
+static uint32_t dg_ht = 0, dg_stbc = 0;
+static int dg_mcs = -1, dg_rssi = 0;
 static esp_ping_handle_t csi_ping = NULL;
 
 static const uint8_t BCAST[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
@@ -92,6 +94,16 @@ static int find_src(const uint8_t *mac) {
 
 static void csi_cb(void *ctx, wifi_csi_info_t *info) {
     dg_cb++;
+    if (info) {
+        if (info->rx_ctrl.sig_mode) {
+            dg_ht++;
+        }
+        if (info->rx_ctrl.stbc) {
+            dg_stbc++;
+        }
+        dg_mcs = info->rx_ctrl.sig_mode ? info->rx_ctrl.mcs : -1;
+        dg_rssi = info->rx_ctrl.rssi;
+    }
     if (!info || !info->buf || info->len < 128) {
         dg_corti++;
         return;
@@ -327,8 +339,10 @@ static mp_obj_t wificsi_start(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) 
 
     wifi_csi_config_t cfg = {
         .lltf_en = true,
-        .htltf_en = false,
-        .stbc_htltf2_en = false,
+        // anche HT-LTF e STBC: alcune schede (ESP32 classica) e alcuni router non danno il CSI
+        // dei pacchetti 802.11n se sono spenti. Uso sempre solo i primi 128 byte (L-LTF).
+        .htltf_en = true,
+        .stbc_htltf2_en = true,
         .ltf_merge_en = false,
         .channel_filter_en = false,
         .manu_scale = false,
@@ -437,20 +451,23 @@ static mp_obj_t wificsi_total(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(wificsi_total_obj, wificsi_total);
 
-// diag() -> (csi_visti, corti, altri_mittenti, vuoti, ultimo_altro_mac, ping_inviati, ping_risposte, bssid)
+// diag() -> (csi_visti, corti, altri_mittenti, vuoti, ultimo_altro_mac, ping_inviati, ping_risposte, bssid,
+//           di cui 802.11n, di cui STBC, ultimo MCS (-1 = 11g), ultimo RSSI)
 static mp_obj_t wificsi_diag(void) {
     uint32_t tx = 0, rx = 0;
     if (csi_ping) {
         esp_ping_get_profile(csi_ping, ESP_PING_PROF_REQUEST, &tx, sizeof(tx));
         esp_ping_get_profile(csi_ping, ESP_PING_PROF_REPLY, &rx, sizeof(rx));
     }
-    mp_obj_t t[8] = {
+    mp_obj_t t[12] = {
         mp_obj_new_int_from_uint(dg_cb), mp_obj_new_int_from_uint(dg_corti),
         mp_obj_new_int_from_uint(dg_altri), mp_obj_new_int_from_uint(dg_vuoti),
         mp_obj_new_bytes(dg_mac, 6), mp_obj_new_int_from_uint(tx), mp_obj_new_int_from_uint(rx),
         mp_obj_new_bytes(src[0].mac, 6),
+        mp_obj_new_int_from_uint(dg_ht), mp_obj_new_int_from_uint(dg_stbc),
+        mp_obj_new_int(dg_mcs), mp_obj_new_int(dg_rssi),
     };
-    return mp_obj_new_tuple(8, t);
+    return mp_obj_new_tuple(12, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(wificsi_diag_obj, wificsi_diag);
 
@@ -465,7 +482,7 @@ static const mp_rom_map_elem_t wificsi_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_total), MP_ROM_PTR(&wificsi_total_obj) },
     { MP_ROM_QSTR(MP_QSTR_diag), MP_ROM_PTR(&wificsi_diag_obj) },
     { MP_ROM_QSTR(MP_QSTR_SUBCARRIERS), MP_ROM_INT(NSC) },
-    { MP_ROM_QSTR(MP_QSTR_VERSION), MP_ROM_INT(4) },
+    { MP_ROM_QSTR(MP_QSTR_VERSION), MP_ROM_INT(5) },
 };
 static MP_DEFINE_CONST_DICT(wificsi_globals, wificsi_globals_table);
 
