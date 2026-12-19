@@ -26,6 +26,48 @@ CFG = {'L': {}}
 blu = Pin(2, Pin.OUT, value=0)
 
 
+
+def ricevi_tutto(sk, S):
+    """Messaggi delle altre schede: UDP (via router) e ESP-NOW (diretti, se il firmware li ha)."""
+    out = []
+    while True:
+        try:
+            b, _ = sk.recvfrom(600)
+        except OSError:
+            break
+        S['rx'] = S.get('rx', 0) + 1
+        out.append(b)
+    if hasattr(wificsi, 'recv'):
+        while True:
+            m = wificsi.recv()
+            if not m:
+                break
+            S['rx_now'] = S.get('rx_now', 0) + 1
+            out.append(m[1])
+    return out
+
+
+def manda_tutto(lab, sk, S, d, dove):
+    """Manda a tutte le schede: UDP in broadcast e, se c'e', ESP-NOW."""
+    b = json.dumps(d).encode().replace(b', ', b',').replace(b': ', b':')
+    S['tx'] = S.get('tx', 0) + 1
+    for ip in dove:
+        try:
+            sk.sendto(b, (ip, PORTA))
+        except OSError as e:
+            if not S.get('err_invio'):
+                S['err_invio'] = True
+                lab.log('Invio alle altre schede non riuscito (%s): %s' % (ip, e))
+    if len(b) > 246:                       # ESP-NOW: al massimo 246 byte, accorcio il nome
+        d = dict(d)
+        d['n'] = d.get('n', '')[:6]
+        b = json.dumps(d).encode().replace(b', ', b',').replace(b': ', b':')
+    if hasattr(wificsi, 'send') and len(b) <= 246:
+        try:
+            wificsi.send(b)
+        except OSError:
+            pass
+
 async def prova_espnow(lab):
     """Conta i pacchetti CSI al secondo senza e con ESP-NOW. False = ESP-NOW li fa sparire."""
     if not hasattr(wificsi, 'diag'):
@@ -40,7 +82,7 @@ async def prova_espnow(lab):
         r.append((conta() - c0) / 5)
     lab.log('Prova del sensore: %d pacchetti/s senza ESP-NOW, %d con ESP-NOW' % (r[0], r[1]))
     if r[0] >= 10 and r[1] < r[0] / 3:
-        wificsi.mesh(0)
+        wificsi.mesh(1)                    # resta acceso per i messaggi tra le schede
         lab.log('ESP-NOW disturba il sensore su questa scheda: linee tra le schede spente, resta la linea verso il router')
         return False
     return True
@@ -234,8 +276,7 @@ async def main(lab):
     def avvia():
         gc.collect()
         ok = wificsi.start(hz=50)
-        if S.get('mesh', True):
-            wificsi.mesh(20)
+        wificsi.mesh(20 if S.get('mesh', True) else 1)
         S['ping'] = ok is not False        # firmware vecchio: None
         S['ping_t'] = time.ticks_ms()
         if S['ping'] and S.get('avvisato'):
@@ -284,15 +325,11 @@ async def main(lab):
             ora = time.ticks_ms()
             # messaggi delle altre schede
             cambiato = False
-            while True:
+            for b in ricevi_tutto(sk, S):
                 try:
-                    b, _ = sk.recvfrom(600)
                     d = json.loads(b.decode())
-                except OSError:
-                    break
                 except (ValueError, UnicodeError):
                     continue
-                S['rx'] = S.get('rx', 0) + 1
                 k = d.get('id')
                 if d.get('t') != 'csi' or not k or k == MIO:
                     continue
@@ -337,9 +374,11 @@ async def main(lab):
                         cb, corti, altri, vuoti, mac, tx, rx, bssid = dg[:8]
                         extra = ', di cui 11n %d, STBC %d, ultimo MCS %d, RSSI %d' % dg[8:12] if len(dg) >= 12 else ''
                         lab.log('Diagnosi: CSI visti %d (corti %d, da altri %d, vuoti %d; ultimo altro %s%s), router %s, '
-                                'ping %d inviati %d risposte, messaggi UDP ricevuti %d, Wi-Fi %d dBm canale %s' % (
+                                'ping %d inviati %d risposte, messaggi ricevuti %d via router e %d via ESP-NOW (pacchetti ESP-NOW %s), '
+                                'Wi-Fi %d dBm canale %s' % (
                                     cb, corti, altri, vuoti, binascii.hexlify(mac).decode(), extra,
-                                    binascii.hexlify(bssid).decode(), tx, rx, S.get('rx', 0),
+                                    binascii.hexlify(bssid).decode(), tx, rx, S.get('rx', 0), S.get('rx_now', 0),
+                                    dg[12] if len(dg) >= 14 else '?',
                                     wlan.status('rssi'), canale()))
                     except AttributeError:
                         lab.log('Diagnosi: firmware senza wificsi.diag (reinstalla il passo 1)')
@@ -357,14 +396,7 @@ async def main(lab):
                      for k, l in linee.items() if l.mu is not None}
                 msg = {'t': 'csi', 'id': MIO, 'n': NOME, 'L': L,
                        'ok': 1 if L and not S['cal'] else 0}
-                b = json.dumps(msg).encode()
-                for dove in (bcast, '255.255.255.255'):
-                    try:
-                        sk.sendto(b, (dove, PORTA))
-                    except OSError as e:
-                        if not S.get('err_invio'):
-                            S['err_invio'] = True
-                            lab.log('Invio alle altre schede non riuscito (%s): %s' % (dove, e))
+                manda_tutto(lab, sk, S, msg, (bcast, '255.255.255.255'))
                 lab.send('mov', round(linee['R'].mov, 1))
                 lab.send('stato', 'Calibrazione…' if S['cal'] else
                          ('Collegata alla principale' if S['princ'] else 'Cerco la scheda principale…'))

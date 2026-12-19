@@ -367,6 +367,48 @@ async def orologio():
 
 # ---------------------------------------------------------------- programma
 
+
+def ricevi_tutto(sk, S):
+    """Messaggi delle altre schede: UDP (via router) e ESP-NOW (diretti, se il firmware li ha)."""
+    out = []
+    while True:
+        try:
+            b, _ = sk.recvfrom(600)
+        except OSError:
+            break
+        S['rx'] = S.get('rx', 0) + 1
+        out.append(b)
+    if hasattr(wificsi, 'recv'):
+        while True:
+            m = wificsi.recv()
+            if not m:
+                break
+            S['rx_now'] = S.get('rx_now', 0) + 1
+            out.append(m[1])
+    return out
+
+
+def manda_tutto(lab, sk, S, d, dove):
+    """Manda a tutte le schede: UDP in broadcast e, se c'e', ESP-NOW."""
+    b = json.dumps(d).encode().replace(b', ', b',').replace(b': ', b':')
+    S['tx'] = S.get('tx', 0) + 1
+    for ip in dove:
+        try:
+            sk.sendto(b, (ip, PORTA))
+        except OSError as e:
+            if not S.get('err_invio'):
+                S['err_invio'] = True
+                lab.log('Invio alle altre schede non riuscito (%s): %s' % (ip, e))
+    if len(b) > 246:                       # ESP-NOW: al massimo 246 byte, accorcio il nome
+        d = dict(d)
+        d['n'] = d.get('n', '')[:6]
+        b = json.dumps(d).encode().replace(b', ', b',').replace(b': ', b':')
+    if hasattr(wificsi, 'send') and len(b) <= 246:
+        try:
+            wificsi.send(b)
+        except OSError:
+            pass
+
 async def prova_espnow(lab):
     """Conta i pacchetti CSI al secondo senza e con ESP-NOW. False = ESP-NOW li fa sparire."""
     if not hasattr(wificsi, 'diag'):
@@ -381,7 +423,7 @@ async def prova_espnow(lab):
         r.append((conta() - c0) / 5)
     lab.log('Prova del sensore: %d pacchetti/s senza ESP-NOW, %d con ESP-NOW' % (r[0], r[1]))
     if r[0] >= 10 and r[1] < r[0] / 3:
-        wificsi.mesh(0)
+        wificsi.mesh(1)                    # resta acceso per i messaggi tra le schede
         lab.log('ESP-NOW disturba il sensore su questa scheda: linee tra le schede spente, resta la linea verso il router')
         return False
     return True
@@ -442,8 +484,7 @@ async def main(lab):
         if wificsi.start(hz=50) is False:
             lab.log('Ping al router non avviato (poca memoria?): restano le linee con le altre schede')
         try:
-            if S.get('mesh', True):
-                wificsi.mesh(20)             # pacchetti per le altre schede (linee scheda-scheda)
+            wificsi.mesh(20 if S.get('mesh', True) else 1)   # pacchetti per le altre schede
         except (OSError, AttributeError) as e:
             lab.log('Linee tra le schede non disponibili:', e)
         lab.log('Sensore Wi-Fi avviato: 50 richieste al secondo al router')
@@ -491,12 +532,7 @@ async def main(lab):
 
     def ricevi():
         cambiato = False
-        while True:
-            try:
-                b, _ = sk.recvfrom(600)
-            except OSError:
-                break
-            S['rx'] = S.get('rx', 0) + 1
+        for b in ricevi_tutto(sk, S):
             try:
                 d = json.loads(b.decode())
             except (ValueError, UnicodeError):
@@ -529,15 +565,7 @@ async def main(lab):
              'ok': 1 if S['stato'] == 'attivo' else 0,
              'cs': S['cal_seq'] if S['stato'] == 'calibrazione' and not S['provvisoria'] else 0,
              'cd': max(0, time.ticks_diff(S['cal_fine'], time.ticks_ms()) // 1000) if S['stato'] == 'calibrazione' else 0}
-        b = json.dumps(d).encode()
-        S['tx'] = S.get('tx', 0) + 1
-        for dove in (bcast, '255.255.255.255'):
-            try:
-                sk.sendto(b, (dove, PORTA))
-            except OSError as e:
-                if not S.get('err_invio'):
-                    S['err_invio'] = True
-                    lab.log('Invio alle schede aggiuntive non riuscito (%s): %s' % (dove, e))
+        manda_tutto(lab, sk, S, d, (bcast, '255.255.255.255'))
 
     def rete():
         """Tutte le linee (proprie e delle altre schede): chiave -> [movimento, differenza] rispetto alle soglie."""
@@ -648,8 +676,8 @@ async def main(lab):
             if giro % 120 == 60 and not NODI and S.get('diag', 0) < 4:
                 S['diag'] = S.get('diag', 0) + 1
                 d_ = wificsi.diag() if hasattr(wificsi, 'diag') else None
-                lab.log('Diagnosi: nessuna scheda aggiuntiva. Io sono %s, messaggi inviati %d, ricevuti %d%s' % (
-                    a, S.get('tx', 0), S.get('rx', 0),
+                lab.log('Diagnosi: nessuna scheda aggiuntiva. Io sono %s, messaggi inviati %d, ricevuti %d via router e %d via ESP-NOW%s' % (
+                    a, S.get('tx', 0), S.get('rx', 0), S.get('rx_now', 0),
                     ', CSI visti %d, ping %d/%d' % (d_[0], d_[6], d_[5]) if d_ else ''))
 
             if R.zero == 12:

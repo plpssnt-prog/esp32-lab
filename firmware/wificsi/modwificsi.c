@@ -171,6 +171,76 @@ static void reset_src(src_t *s) {
 }
 
 // ---------------------------------------------------------------- ESP-NOW (linee scheda-scheda)
+// Oltre ai pacchetti "ELAB" (solo per il CSI) le schede si mandano i dati con "ELAD":
+// passano direttamente via radio, anche se il router blocca i broadcast tra i dispositivi.
+#define RXQ 8
+#define NOWMAX 246
+typedef struct {
+    uint8_t mac[6];
+    uint8_t len;
+    uint8_t data[NOWMAX];
+} nowmsg_t;
+static nowmsg_t rxq[RXQ];
+static volatile int rxq_w = 0, rxq_r = 0;
+static uint32_t now_rx = 0, now_rx_dati = 0;
+
+static void now_recv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
+    if (!info || len < 4 || memcmp(data, MAGIC, 3) != 0) {
+        return;
+    }
+    now_rx++;
+    if (data[3] != 'D' || len <= 4) {
+        return;
+    }
+    now_rx_dati++;
+    int n = len - 4 > NOWMAX ? NOWMAX : len - 4;
+    portENTER_CRITICAL(&csi_mux);
+    int nx = (rxq_w + 1) % RXQ;
+    if (nx != rxq_r) {             // coda piena: perdo il messaggio
+        memcpy(rxq[rxq_w].mac, info->src_addr, 6);
+        rxq[rxq_w].len = n;
+        memcpy(rxq[rxq_w].data, data + 4, n);
+        rxq_w = nx;
+    }
+    portEXIT_CRITICAL(&csi_mux);
+}
+
+// send(dati): manda fino a 246 byte a tutte le schede (serve mesh() attivo). False se non parte.
+static mp_obj_t wificsi_send(mp_obj_t dati) {
+    mp_buffer_info_t bi;
+    mp_get_buffer_raise(dati, &bi, MP_BUFFER_READ);
+    if (bi.len > NOWMAX) {
+        mp_raise_ValueError(MP_ERROR_TEXT("al massimo 246 byte"));
+    }
+    if (!now_on) {
+        return mp_const_false;
+    }
+    uint8_t pk[4 + NOWMAX];
+    memcpy(pk, "ELAD", 4);
+    memcpy(pk + 4, bi.buf, bi.len);
+    return mp_obj_new_bool(esp_now_send(BCAST, pk, 4 + bi.len) == ESP_OK);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(wificsi_send_obj, wificsi_send);
+
+// recv() -> (mac, dati) oppure None
+static mp_obj_t wificsi_recv(void) {
+    nowmsg_t m;
+    bool c = false;
+    portENTER_CRITICAL(&csi_mux);
+    if (rxq_r != rxq_w) {
+        m = rxq[rxq_r];
+        rxq_r = (rxq_r + 1) % RXQ;
+        c = true;
+    }
+    portEXIT_CRITICAL(&csi_mux);
+    if (!c) {
+        return mp_const_none;
+    }
+    mp_obj_t t[2] = { mp_obj_new_bytes(m.mac, 6), mp_obj_new_bytes(m.data, m.len) };
+    return mp_obj_new_tuple(2, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(wificsi_recv_obj, wificsi_recv);
+
 static void now_loop(void *arg) {
     uint8_t pk[8];
     uint32_t seq = 0;
@@ -218,6 +288,7 @@ static mp_obj_t wificsi_mesh(size_t n_args, const mp_obj_t *args) {
     p.ifidx = WIFI_IF_STA;
     p.encrypt = false;
     esp_now_add_peer(&p);
+    esp_now_register_recv_cb(now_recv);
     // OFDM: i pacchetti 802.11b (1 Mbit/s, predefiniti per ESP-NOW) non hanno il CSI
     esp_now_rate_config_t rc = { .phymode = WIFI_PHY_MODE_HT20, .rate = WIFI_PHY_RATE_MCS0_LGI, .ersu = false, .dcm = false };
     esp_now_set_peer_rate_config(BCAST, &rc);
@@ -452,22 +523,24 @@ static mp_obj_t wificsi_total(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(wificsi_total_obj, wificsi_total);
 
 // diag() -> (csi_visti, corti, altri_mittenti, vuoti, ultimo_altro_mac, ping_inviati, ping_risposte, bssid,
-//           di cui 802.11n, di cui STBC, ultimo MCS (-1 = 11g), ultimo RSSI)
+//           di cui 802.11n, di cui STBC, ultimo MCS (-1 = 11g), ultimo RSSI,
+//           pacchetti ESP-NOW ricevuti, di cui con dati)
 static mp_obj_t wificsi_diag(void) {
     uint32_t tx = 0, rx = 0;
     if (csi_ping) {
         esp_ping_get_profile(csi_ping, ESP_PING_PROF_REQUEST, &tx, sizeof(tx));
         esp_ping_get_profile(csi_ping, ESP_PING_PROF_REPLY, &rx, sizeof(rx));
     }
-    mp_obj_t t[12] = {
+    mp_obj_t t[14] = {
         mp_obj_new_int_from_uint(dg_cb), mp_obj_new_int_from_uint(dg_corti),
         mp_obj_new_int_from_uint(dg_altri), mp_obj_new_int_from_uint(dg_vuoti),
         mp_obj_new_bytes(dg_mac, 6), mp_obj_new_int_from_uint(tx), mp_obj_new_int_from_uint(rx),
         mp_obj_new_bytes(src[0].mac, 6),
         mp_obj_new_int_from_uint(dg_ht), mp_obj_new_int_from_uint(dg_stbc),
         mp_obj_new_int(dg_mcs), mp_obj_new_int(dg_rssi),
+        mp_obj_new_int_from_uint(now_rx), mp_obj_new_int_from_uint(now_rx_dati),
     };
-    return mp_obj_new_tuple(12, t);
+    return mp_obj_new_tuple(14, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(wificsi_diag_obj, wificsi_diag);
 
@@ -481,8 +554,10 @@ static const mp_rom_map_elem_t wificsi_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_active), MP_ROM_PTR(&wificsi_active_obj) },
     { MP_ROM_QSTR(MP_QSTR_total), MP_ROM_PTR(&wificsi_total_obj) },
     { MP_ROM_QSTR(MP_QSTR_diag), MP_ROM_PTR(&wificsi_diag_obj) },
+    { MP_ROM_QSTR(MP_QSTR_send), MP_ROM_PTR(&wificsi_send_obj) },
+    { MP_ROM_QSTR(MP_QSTR_recv), MP_ROM_PTR(&wificsi_recv_obj) },
     { MP_ROM_QSTR(MP_QSTR_SUBCARRIERS), MP_ROM_INT(NSC) },
-    { MP_ROM_QSTR(MP_QSTR_VERSION), MP_ROM_INT(5) },
+    { MP_ROM_QSTR(MP_QSTR_VERSION), MP_ROM_INT(6) },
 };
 static MP_DEFINE_CONST_DICT(wificsi_globals, wificsi_globals_table);
 
