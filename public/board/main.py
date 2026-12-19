@@ -7,7 +7,7 @@
 import sys, gc, os, json, time, machine, binascii
 import asyncio
 
-VER = '1.8'
+VER = '1.9'
 CFG = 'lab.json'
 NUS = '6E400001-B5A3-F393-E0A9-E50E24DCCA9E'
 NUS_TX = '6E400003-B5A3-F393-E0A9-E50E24DCCA9E'
@@ -298,8 +298,14 @@ class Lab:
             csi = True
         except ImportError:
             csi = False
+        mac = None
+        try:
+            import network
+            mac = ':'.join('%02X' % b for b in network.WLAN(network.STA_IF).config('mac'))
+        except Exception:
+            pass
         gc.collect()
-        self._out({'t': 'info', 'ver': VER, 'name': self.name,
+        self._out({'t': 'info', 'ver': VER, 'name': self.name, 'mac': mac,
                    'id': self.cfg.get('app_id'), 'app': self.cfg.get('app_name'),
                    'run': self.running, 'ip': self.ip, 'ssid': self.cfg.get('ssid'),
                    'mtu': self.ble.mtu() if self.ble else 0,
