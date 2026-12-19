@@ -7,7 +7,7 @@
 import sys, gc, os, json, time, machine, binascii
 import asyncio
 
-VER = '1.7'
+VER = '1.8'
 CFG = 'lab.json'
 NUS = '6E400001-B5A3-F393-E0A9-E50E24DCCA9E'
 NUS_TX = '6E400003-B5A3-F393-E0A9-E50E24DCCA9E'
@@ -205,6 +205,12 @@ class Lab:
         if w is None:
             self.log('Wi-Fi: memoria insufficiente per accenderlo (scheda senza PSRAM?). Riavvia la scheda; se si ripete aggiorna firmware e runtime')
             return None
+        import network
+        # dopo un riavvio software il Wi-Fi puo' essere gia' in collegamento: aspetto un po'
+        for _ in range(20):
+            if w.isconnected() or w.status() != network.STAT_CONNECTING:
+                break
+            await asyncio.sleep_ms(250)
         if not w.isconnected():
             try:
                 w.connect(ssid, self.cfg.get('pw', ''))
