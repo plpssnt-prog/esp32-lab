@@ -7,7 +7,7 @@
 import sys, gc, os, json, time, machine, binascii
 import asyncio
 
-VER = '1.9'
+VER = '1.9.1'
 CFG = 'lab.json'
 NUS = '6E400001-B5A3-F393-E0A9-E50E24DCCA9E'
 NUS_TX = '6E400003-B5A3-F393-E0A9-E50E24DCCA9E'
@@ -131,6 +131,11 @@ class Lab:
         self.ws_ok = False          # collegata al ponte Internet (Worker Cloudflare)
         self.net_q = []             # messaggi in uscita verso Internet: (opcode, dati)
         self.cloud_task = None
+        self._wifi_busy = False     # un solo tentativo di collegamento Wi-Fi alla volta
+        self._rx_ms = 0             # ultimo messaggio ricevuto dal ponte Internet
+        self._sessione_ok = False
+        self._lettore = None
+        self._ws_morto = False
         self.running = False
         self.ble = None
         self.reply = reply
@@ -197,6 +202,19 @@ class Lab:
         """Collega il Wi-Fi salvato e restituisce l'IP (o None)."""
         if self.ip:
             return self.ip
+        # un altro task (avvio, ponte Internet, progetto) sta gia' collegando:
+        # aspetto quello invece di ricominciare da capo con un nuovo connect()
+        if self._wifi_busy:
+            while self._wifi_busy:
+                await asyncio.sleep_ms(200)
+            return self.ip
+        self._wifi_busy = True
+        try:
+            return await self._wifi_collega(timeout)
+        finally:
+            self._wifi_busy = False
+
+    async def _wifi_collega(self, timeout):
         ssid = self.cfg.get('ssid')
         if not ssid:
             self.log('Wi-Fi non configurato: impostalo nella pagina Scheda della PWA')
@@ -221,6 +239,11 @@ class Lab:
                     break
                 await asyncio.sleep_ms(250)
         if w.isconnected():
+            try:
+                # senza risparmio energetico la scheda risponde subito ai messaggi da Internet
+                w.config(pm=network.WLAN.PM_NONE)
+            except Exception:
+                pass
             self.ip = w.ifconfig()[0]
             self._out({'t': 'ip', 'ip': self.ip})
             return self.ip
@@ -495,17 +518,27 @@ class Lab:
             if not await self.wifi():
                 await asyncio.sleep(15)
                 continue
+            self._sessione_ok = False
             try:
                 await self._ws_sessione(c)
-                attesa = 2
             except asyncio.CancelledError:
                 raise
             except Exception as e:
                 self.ws_ok = False
-                if attesa >= 8:
+                if attesa >= 8 and not self._sessione_ok:
                     self.log('Internet non raggiungibile, riprovo:', repr(e))
+            if self._sessione_ok:
+                # il collegamento c'era ed e' caduto: si riprova subito, senza attese lunghe
+                attesa = 2
+            else:
+                try:
+                    import network
+                    if not network.WLAN(network.STA_IF).isconnected():
+                        self.ip = None      # Wi-Fi caduto: al prossimo giro si ricollega
+                except Exception:
+                    pass
             await asyncio.sleep(attesa)
-            attesa = min(60, attesa * 2)
+            attesa = 2 if self._sessione_ok else min(30, attesa * 2)
 
     @staticmethod
     def _frame(data, op=1):
@@ -551,8 +584,12 @@ class Lab:
                     break
             self.net_q = []
             self.ws_ok = True
+            self._sessione_ok = True
+            self._rx_ms = time.ticks_ms()
             self.log('Collegata a Internet')
             self._info()
+            self._lettore = asyncio.current_task()
+            self._ws_morto = False
             mittente = asyncio.create_task(self._ws_mittente(w))
             try:
                 while True:
@@ -568,6 +605,7 @@ class Lab:
                         d = bytearray(d)
                         for i in range(n):
                             d[i] ^= m[i & 3]
+                    self._rx_ms = time.ticks_ms()
                     if op == 8:
                         break
                     if op == 9:
@@ -576,7 +614,12 @@ class Lab:
                         for riga in bytes(d).split(b'\n'):
                             if riga.strip():
                                 await self.handle(riga, 'net')
+            except asyncio.CancelledError:
+                if not self._ws_morto:
+                    raise           # annullato davvero (Internet disattivato): esco
+                raise OSError('collegamento muto')
             finally:
+                self._lettore = None
                 mittente.cancel()
         finally:
             self.ws_ok = False
@@ -593,10 +636,18 @@ class Lab:
                 op, d = self.net_q.pop(0)
                 w.write(self._frame(d, op))
                 await w.drain()
-            if time.ticks_diff(time.ticks_ms(), t) > 30000:
+            if time.ticks_diff(time.ticks_ms(), t) > 20000:
                 w.write(self._frame(b'{"t":"ping"}'))
                 await w.drain()
                 t = time.ticks_ms()
+            # il ponte risponde a ogni ping: se tace da 50 s il collegamento e' morto
+            # (router riavviato, Wi-Fi caduto...) e lo chiudo per ricollegarmi subito
+            if time.ticks_diff(time.ticks_ms(), self._rx_ms) > 50000:
+                self.log('Internet: nessuna risposta dal ponte, mi ricollego')
+                self._ws_morto = True
+                if self._lettore:
+                    self._lettore.cancel()      # sblocca la lettura ferma su un socket morto
+                return
             await asyncio.sleep_ms(20)
 
     async def loop(self):
