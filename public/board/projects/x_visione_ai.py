@@ -1,4 +1,4 @@
-# Cosa vede la fotocamera: persone, animali e una frase sulla scena, con l'AI.
+# Cosa vede la fotocamera: persone, animali, una frase sulla scena e una descrizione completa, con l'AI.
 # Scheda: Freenove ESP32-S3 WROOM CAM. Nessun collegamento: solo la fotocamera della scheda.
 # La scheda scatta, manda la foto al ponte Internet (il Worker di ESP32 Lab) e chiede «vedi»:
 # il Worker la fa guardare a un modello AI con la vista (Workers AI) e rimanda il risultato
@@ -129,7 +129,7 @@ async def main(lab):
             led.value(1)
             lab.send('stato', 'L’AI sta guardando…')
             t0 = time.ticks_ms()
-            while S['risposta'] is None and time.ticks_diff(time.ticks_ms(), t0) < 25000:
+            while S['risposta'] is None and time.ticks_diff(time.ticks_ms(), t0) < 40000:
                 await asyncio.sleep_ms(100)
             led.value(0)
             v = S['risposta']
@@ -146,6 +146,7 @@ async def main(lab):
             lab.send('persone', p)
             lab.send('animali', animali)
             lab.send('scena', v.get('scena', ''))
+            lab.send('descrizione', v.get('descrizione', ''))
             lab.send('quando', v.get('ora', ''))
             lab.send('conta', p)
             lab.send('analisi', '%d (oggi in tutto %s)' % (S['n'], v.get('oggi', '?')))

@@ -950,7 +950,7 @@ export const PROJECTS = [
   },
   {
     id: 'visione_ai', level: 7, title: 'Cosa vede la fotocamera (AI)', time: '15 min', file: 'x_visione_ai.py', wifi: true, cam: true,
-    summary: 'La fotocamera guarda la stanza e l’AI dice quante persone e quali animali vede, con una frase su cosa c’è nella scena. Controlla da sola ogni tot secondi, solo quando l’immagine cambia.',
+    summary: 'La fotocamera guarda la stanza e l’AI dice quante persone e quali animali vede, con una frase breve e una descrizione completa della scena. Controlla da sola ogni tot secondi, solo quando l’immagine cambia.',
     learn: ['Riconoscimento delle immagini con un modello AI con la vista', 'Mandare una foto a un servizio su Internet e leggere la risposta', 'Risparmiare: analizzare solo quando qualcosa cambia'],
     parts: ['board', 'cable'],
     wiring: [],
@@ -966,6 +966,7 @@ export const PROJECTS = [
       { type: 'value', key: 'persone', label: 'Persone', big: true },
       { type: 'value', key: 'animali', label: 'Animali' },
       { type: 'value', key: 'scena', label: 'Cosa vede' },
+      { type: 'value', key: 'descrizione', label: 'Descrizione completa', testo: true },
       { type: 'value', key: 'quando', label: 'Ultimo controllo' },
       { type: 'chart', key: 'conta', label: 'Persone nel tempo', min: 0, max: 5 },
       { type: 'button', id: 'guarda', label: 'Guarda adesso', v: 1 },

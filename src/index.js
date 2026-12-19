@@ -71,7 +71,10 @@ const VISIONE_MODELLI = ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/thinkin
 const VISIONE_MAX_GIORNO = 3000;
 const VISIONE_DOMANDA = 'Guarda la foto scattata da una piccola telecamera in casa. Conta le persone (anche parziali, di spalle o lontane) e gli animali. ' +
   'Rispondi SOLO con un oggetto JSON, senza altro testo: {"persone": numero, "animali": [{"tipo": "gatto|cane|uccello|altro", "quanti": numero}], ' +
-  '"scena": "una frase breve in italiano su cosa si vede (massimo 20 parole)"}. Se la foto è buia o sfocata dillo nella scena.';
+  '"scena": "una frase breve in italiano su cosa si vede (massimo 20 parole)", ' +
+  '"descrizione": "una descrizione completa in italiano, 4-6 frasi: che ambiente è, gli oggetti e i mobili principali con colori e posizione (a sinistra, al centro, a destra, in primo piano, sullo sfondo), ' +
+  'le persone e gli animali e cosa stanno facendo, la luce (naturale o artificiale, giorno o sera) e qualsiasi cosa insolita (porte o finestre aperte, luci accese, fumo, oggetti caduti)"}. ' +
+  'Descrivi solo quello che si vede davvero, senza inventare; se un dettaglio non è chiaro scrivi che non si distingue. Se la foto è buia o sfocata dillo nella scena e nella descrizione.';
 
 function base64(buf) {
   const u = new Uint8Array(buf);
@@ -84,12 +87,15 @@ function leggiVisione(testo) {
   const m = String(testo || '').match(/\{[\s\S]*\}/);
   if (!m) return null;
   let d;
-  try { d = JSON.parse(m[0]); } catch (e) { return null; }
+  try { d = JSON.parse(m[0]); } catch (e) {
+    // a volte il modello mette a capo veri dentro le stringhe: li rendiamo validi
+    try { d = JSON.parse(m[0].replace(/\r?\n/g, '\\n').replace(/\t/g, ' ')); } catch (e2) { return null; }
+  }
   const num = (x) => Math.max(0, Math.min(99, Math.round(Number(x) || 0)));
   const animali = (Array.isArray(d.animali) ? d.animali : [])
     .map((a) => ({ tipo: String((a && a.tipo) || 'animale').slice(0, 20).toLowerCase(), quanti: num(a && a.quanti) }))
     .filter((a) => a.quanti > 0).slice(0, 6);
-  return { persone: num(d.persone), animali, scena: String(d.scena || '').slice(0, 200) };
+  return { persone: num(d.persone), animali, scena: String(d.scena || '').slice(0, 200), descrizione: String(d.descrizione || '').slice(0, 1200) };
 }
 
 function testoRisposta(r) {
@@ -449,8 +455,9 @@ export class Relay extends DurableObject {
     let errore = '';
     for (const modello of VISIONE_MODELLI) {
       try {
-        const extra = modello.includes('inkling') ? { reasoning_effort: 'none' } : {};
-        const r = await this.env.AI.run(modello, { messages, max_tokens: 300, temperature: 0.1, ...extra });
+        // inkling conta anche il ragionamento nascosto: gli serve piu' spazio
+        const extra = modello.includes('inkling') ? { reasoning_effort: 'none', max_tokens: 2500 } : { max_tokens: 900 };
+        const r = await this.env.AI.run(modello, { messages, temperature: 0.1, ...extra });
         const v = leggiVisione(testoRisposta(r));
         if (v) {
           v.ora = new Date().toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' });

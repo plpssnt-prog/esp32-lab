@@ -72,9 +72,10 @@ export function buildPanel(panel, ctx) {
         break;
       }
       case 'value': {
-        const v = h('div', { class: w.big ? 'val big' : 'val' }, '—');
+        const v = h('div', { class: w.big ? 'val big' : (w.testo ? 'val testo' : 'val') }, '—');
         on(w.key, (x) => { v.textContent = fmt(typeof x === 'number' ? x : x, w.unit); });
         el = card(w, v);
+        if (w.testo) el.classList.add('w-testo');
         break;
       }
       case 'led': {

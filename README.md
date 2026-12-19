@@ -94,7 +94,7 @@ Progetto `x_meteo_orologio.py` (livello 7, `board: 'devkit'`: ESP32 classica Dev
 
 ## Cosa vede la fotocamera (AI)
 
-Progetto `x_visione_ai.py` (livello 7, Freenove, nessun filo). La scheda scatta in VGA, manda il JPEG al ponte (`lab.foto`) e subito dopo la riga `{"t":"vedi"}` (stessa coda, quindi arriva dopo la foto). Il Durable Object `Relay` (`visione()` in `src/index.js`) passa l’ultima foto a un modello Workers AI con la vista (`@cf/meta/llama-4-scout-17b-16e-instruct`, poi `@cf/thinkingmachines/inkling-2-small`), chiede un JSON `{persone, animali[{tipo,quanti}], scena}` e lo rimanda alla scheda come comando `visione`. Limiti: una richiesta ogni 3 s e 3000 al giorno. In automatico la scheda manda la foto solo se la grandezza del JPEG cambia più del 4% (o ogni 5 minuti).
+Progetto `x_visione_ai.py` (livello 7, Freenove, nessun filo). La scheda scatta in VGA, manda il JPEG al ponte (`lab.foto`) e subito dopo la riga `{"t":"vedi"}` (stessa coda, quindi arriva dopo la foto). Il Durable Object `Relay` (`visione()` in `src/index.js`) passa l’ultima foto a un modello Workers AI con la vista (`@cf/meta/llama-4-scout-17b-16e-instruct`, poi `@cf/thinkingmachines/inkling-2-small`), chiede un JSON `{persone, animali[{tipo,quanti}], scena, descrizione}` (la descrizione è di 4–6 frasi: ambiente, oggetti con colori e posizione, persone e animali, luce, cose insolite) e lo rimanda alla scheda come comando `visione`. Limiti: una richiesta ogni 3 s e 3000 al giorno. In automatico la scheda manda la foto solo se la grandezza del JPEG cambia più del 4% (o ogni 5 minuti).
 
 ## Sensore Wi-Fi (CSI)
 
