@@ -445,6 +445,11 @@ def d_photo():
 
 
 @disegno
+def d_visione_ai():
+    breakout(100, 150, evid='CAM')
+
+
+@disegno
 def d_stream():
     breakout(100, 150, evid='CAM')
 

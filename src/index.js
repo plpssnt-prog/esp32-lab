@@ -66,6 +66,32 @@ function aiPermesso(ip) {
   return true;
 }
 
+// riconoscimento nelle foto (progetto «Cosa vede la fotocamera»): modelli con la vista, il primo che risponde
+const VISIONE_MODELLI = ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/thinkingmachines/inkling-2-small'];
+const VISIONE_MAX_GIORNO = 3000;
+const VISIONE_DOMANDA = 'Guarda la foto scattata da una piccola telecamera in casa. Conta le persone (anche parziali, di spalle o lontane) e gli animali. ' +
+  'Rispondi SOLO con un oggetto JSON, senza altro testo: {"persone": numero, "animali": [{"tipo": "gatto|cane|uccello|altro", "quanti": numero}], ' +
+  '"scena": "una frase breve in italiano su cosa si vede (massimo 20 parole)"}. Se la foto è buia o sfocata dillo nella scena.';
+
+function base64(buf) {
+  const u = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function leggiVisione(testo) {
+  const m = String(testo || '').match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  let d;
+  try { d = JSON.parse(m[0]); } catch (e) { return null; }
+  const num = (x) => Math.max(0, Math.min(99, Math.round(Number(x) || 0)));
+  const animali = (Array.isArray(d.animali) ? d.animali : [])
+    .map((a) => ({ tipo: String((a && a.tipo) || 'animale').slice(0, 20).toLowerCase(), quanti: num(a && a.quanti) }))
+    .filter((a) => a.quanti > 0).slice(0, 6);
+  return { persone: num(d.persone), animali, scena: String(d.scena || '').slice(0, 200) };
+}
+
 function testoRisposta(r) {
   if (!r) return '';
   if (typeof r === 'string') return r;
@@ -402,6 +428,41 @@ export class Relay extends DurableObject {
     return { inviate, telefoni: validi.length, telegram: tg };
   }
 
+  // guarda l'ultima foto con un modello AI e manda il risultato alla scheda (comando «visione»)
+  async visione(ws) {
+    const manda = (v) => { try { ws.send(JSON.stringify({ t: 'c', c: 'visione', v })); } catch (e) { /* */ } };
+    if (!this.env.AI) return manda({ errore: 'Workers AI non è collegato al Worker' });
+    const ora = Date.now();
+    if (ora - (this.visioneUltima || 0) < 3000) return manda({ errore: 'troppo presto: aspetta qualche secondo' });
+    this.visioneUltima = ora;
+    const giorno = new Date().toISOString().slice(0, 10);
+    const conto = (await this.ctx.storage.get('visioneGiorno')) || { g: giorno, n: 0 };
+    if (conto.g !== giorno) { conto.g = giorno; conto.n = 0; }
+    if (conto.n >= VISIONE_MAX_GIORNO) return manda({ errore: 'raggiunto il massimo di ' + VISIONE_MAX_GIORNO + ' foto al giorno' });
+    const ts = (await this.ctx.storage.get('imgts')) || 0;
+    const img = await this.ctx.storage.get('img');
+    if (!img || ora - ts > 20000) return manda({ errore: 'la foto non è arrivata' });
+    conto.n++;
+    await this.ctx.storage.put('visioneGiorno', conto);
+    const messages = [{ role: 'user', content: [{ type: 'text', text: VISIONE_DOMANDA },
+      { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + base64(img) } }] }];
+    let errore = '';
+    for (const modello of VISIONE_MODELLI) {
+      try {
+        const extra = modello.includes('inkling') ? { reasoning_effort: 'none' } : {};
+        const r = await this.env.AI.run(modello, { messages, max_tokens: 300, temperature: 0.1, ...extra });
+        const v = leggiVisione(testoRisposta(r));
+        if (v) {
+          v.ora = new Date().toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' });
+          v.oggi = conto.n;
+          return manda(v);
+        }
+        errore = 'risposta non valida';
+      } catch (e) { errore = String(e && e.message || e).slice(0, 160); }
+    }
+    manda({ errore: 'l’AI non ha risposto (' + errore + ')' });
+  }
+
   boards() {
     return this.ctx.getWebSockets('board').filter((ws) => ws.readyState === 1);
   }
@@ -424,6 +485,11 @@ export class Relay extends DurableObject {
           if (ts - att.ts < 30000) await this.tgFoto(att);
         }
         return;
+      }
+      if (msg.includes('"vedi"')) {               // la scheda chiede di guardare la foto appena mandata
+        let ok = false;
+        try { ok = JSON.parse(msg).t === 'vedi'; } catch (e) { /* */ }
+        if (ok) { this.ctx.waitUntil(this.visione(ws)); return; }
       }
       this.toApps(msg);
       if (msg.includes('notify') || msg.includes('"riepilogo"') || msg.includes('"veglia"')) {

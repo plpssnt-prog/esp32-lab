@@ -1,6 +1,6 @@
 # ESP32 Lab
 
-PWA (tema chiaro, in italiano) con **42 progetti MicroPython** per ESP32-S3, dal LED che lampeggia alla macchinina con telecamera, alla domotica (clima, antifurto, luci, telecomando IR, fughe di acqua e gas, cucina sicura con orologio, gas, fornello e telecamera, anche a batteria) all’irrigazione del terrazzo a energia solare, al sensore di movimento e presenza che usa solo il Wi-Fi del router (CSI), all’orologio con meteo da Internet e allo scanner 3D di stanze e oggetti. Dal telefono scegli il progetto, vedi componenti e collegamenti, carichi il codice sulla scheda (Bluetooth o USB) e lo comandi dal pannello di controllo.
+PWA (tema chiaro, in italiano) con **43 progetti MicroPython** per ESP32-S3, dal LED che lampeggia alla macchinina con telecamera, alla domotica (clima, antifurto, luci, telecomando IR, fughe di acqua e gas, cucina sicura con orologio, gas, fornello e telecamera, anche a batteria) all’irrigazione del terrazzo a energia solare, al sensore di movimento e presenza che usa solo il Wi-Fi del router (CSI), all’orologio con meteo da Internet, al riconoscimento con l’AI di cosa vede la fotocamera e allo scanner 3D di stanze e oggetti. Dal telefono scegli il progetto, vedi componenti e collegamenti, carichi il codice sulla scheda (Bluetooth o USB) e lo comandi dal pannello di controllo.
 
 Scheda di riferimento: **Freenove ESP32-S3 WROOM CAM** (N8R8, fotocamera OV2640/OV3660), con i componenti del kit Elegoo UNO R3 Super Starter più alcuni componenti consigliati.
 
@@ -91,6 +91,10 @@ Progetto `x_meteo_orologio.py` (livello 7, `board: 'devkit'`: ESP32 classica Dev
 - **LCD** (fuori dalla breadboard, piedini del lato sinistro): RS GPIO32, E GPIO33, D4–D7 GPIO25/26/27/14; contrasto con potenziometro su V0 (breadboard di sinistra). Pagine a rotazione (tempo attuale, min/max di oggi e domani, percepita/umidità/vento, alba/tramonto).
 - **Disegni**: `tools/disegni.py` ha due disegni a tutta pagina (`PAGINE`) e i passi foro per foro (`montaggio()`), generati dagli stessi dati.
 - **Dati**: ora con NTP (ogni 6 h) e fuso da `utc_offset_seconds` di Open-Meteo (ora legale automatica); meteo da `api.open-meteo.com` ogni 15 min, città con `geocoding-api.open-meteo.com` (predefinita Lucca, impostazioni in `orologio.json`).
+
+## Cosa vede la fotocamera (AI)
+
+Progetto `x_visione_ai.py` (livello 7, Freenove, nessun filo). La scheda scatta in VGA, manda il JPEG al ponte (`lab.foto`) e subito dopo la riga `{"t":"vedi"}` (stessa coda, quindi arriva dopo la foto). Il Durable Object `Relay` (`visione()` in `src/index.js`) passa l’ultima foto a un modello Workers AI con la vista (`@cf/meta/llama-4-scout-17b-16e-instruct`, poi `@cf/thinkingmachines/inkling-2-small`), chiede un JSON `{persone, animali[{tipo,quanti}], scena}` e lo rimanda alla scheda come comando `visione`. Limiti: una richiesta ogni 3 s e 3000 al giorno. In automatico la scheda manda la foto solo se la grandezza del JPEG cambia più del 4% (o ogni 5 minuti).
 
 ## Sensore Wi-Fi (CSI)
 
