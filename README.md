@@ -1,6 +1,6 @@
 # ESP32 Lab
 
-PWA (tema chiaro, in italiano) con **41 progetti MicroPython** per ESP32-S3, dal LED che lampeggia alla macchinina con telecamera, alla domotica (clima, antifurto, luci, telecomando IR, fughe di acqua e gas, cucina sicura con orologio, gas, fornello e telecamera, anche a batteria) all’irrigazione del terrazzo a energia solare, al sensore di movimento e presenza che usa solo il Wi-Fi del router (CSI) e allo scanner 3D di stanze e oggetti. Dal telefono scegli il progetto, vedi componenti e collegamenti, carichi il codice sulla scheda (Bluetooth o USB) e lo comandi dal pannello di controllo.
+PWA (tema chiaro, in italiano) con **42 progetti MicroPython** per ESP32-S3, dal LED che lampeggia alla macchinina con telecamera, alla domotica (clima, antifurto, luci, telecomando IR, fughe di acqua e gas, cucina sicura con orologio, gas, fornello e telecamera, anche a batteria) all’irrigazione del terrazzo a energia solare, al sensore di movimento e presenza che usa solo il Wi-Fi del router (CSI), all’orologio con meteo da Internet e allo scanner 3D di stanze e oggetti. Dal telefono scegli il progetto, vedi componenti e collegamenti, carichi il codice sulla scheda (Bluetooth o USB) e lo comandi dal pannello di controllo.
 
 Scheda di riferimento: **Freenove ESP32-S3 WROOM CAM** (N8R8, fotocamera OV2640/OV3660), con i componenti del kit Elegoo UNO R3 Super Starter più alcuni componenti consigliati.
 
@@ -83,6 +83,13 @@ wrangler.jsonc                   configurazione Worker, binding RELAY e migrazio
   ```
   python3 tools/guide.py
   ```
+
+## Orologio e meteo
+
+Progetto `x_meteo_orologio.py` (livello 7, `board: 'devkit'`: ESP32 classica DevKit; lo schema usa i piedini della scheda). Display a 4 cifre 5641AS (catodo comune, senza driver) e LCD 1602 a 4 bit senza modulo I2C.
+- **Display a 4 cifre senza transistor**: si accende un segmento alla volta su tutte le cifre (anodi su GPIO13/14/16/17/18/19/21/22, catodi delle cifre su GPIO23/25/26/27 tramite 220 Ω), così ogni piedino della cifra porta al massimo un LED. Un `Timer(0)` da 1 ms scrive direttamente i registri GPIO `W1TS/W1TC`; la luminosità si regola con fasi vuote.
+- **LCD**: RS GPIO4, E GPIO5, D4–D7 GPIO32/33/15/2; contrasto con potenziometro su V0. Pagine a rotazione (tempo attuale, min/max di oggi e domani, percepita/umidità/vento, alba/tramonto).
+- **Dati**: ora con NTP (ogni 6 h) e fuso da `utc_offset_seconds` di Open-Meteo (ora legale automatica); meteo da `api.open-meteo.com` ogni 15 min, città con `geocoding-api.open-meteo.com` (predefinita Lucca, impostazioni in `orologio.json`).
 
 ## Sensore Wi-Fi (CSI)
 

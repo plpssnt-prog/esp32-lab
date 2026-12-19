@@ -12,7 +12,7 @@ const NICE = {
   Ricevitore: 'Ricevitore IR', Servo: 'Servo SG90', L293D: 'Driver L293D', ULN2003: 'Driver ULN2003 + 28BYJ-48',
   MAX7219: 'Matrice 8×8 MAX7219', OLED: 'Display OLED', 'MPU-6050': 'MPU-6050', Anello: 'Anello LED WS2812',
   PIR: 'Sensore PIR', L298N: 'Driver motori L298N', Sensore: 'Sensori di linea TCRT5000', Partitore: 'Partitore (resistenze)',
-  Resistenza: 'Resistenza 10 kΩ', Umidità: 'Sensori umidità A e B', MOSFET: 'Moduli MOSFET D4184', Batteria: 'Batteria 12 V (via 100 kΩ)',
+  Resistenza: 'Resistenza 10 kΩ', Cifre: 'Display 4 cifre 5641AS', LCD: 'Display LCD 1602', Umidità: 'Sensori umidità A e B', MOSFET: 'Moduli MOSFET D4184', Batteria: 'Batteria 12 V (via 100 kΩ)',
 };
 
 // destinazione sulla breakout? restituisce il nome del morsetto oppure null
@@ -84,15 +84,16 @@ export function wiringSVG(p) {
   // --- breakout
   const bx = 20, by = TOP, bw = 290, bh = H - TOP - 24;
   o.push(`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="14" fill="#eef2f7" stroke="#94a3b8" stroke-width="2"/>`);
-  o.push(`<text x="${bx + 14}" y="${by - 12}" font-size="15" font-weight="700" fill="#334155">Freenove Breakout Board</text>`);
+  o.push(`<text x="${bx + 14}" y="${by - 12}" font-size="15" font-weight="700" fill="#334155">${p.board === 'devkit' ? 'ESP32 DevKit (piedini della scheda)' : 'Freenove Breakout Board'}</text>`);
+  const dev = p.board === 'devkit';
   // scheda ESP32 sopra la breakout
   const ex = bx + 22, ey = by + 22, ew = 120, eh = Math.min(230, bh - 44);
   o.push(`<rect x="${ex}" y="${ey}" width="${ew}" height="${eh}" rx="8" fill="#1f2937"/>`);
   o.push(`<rect x="${ex + 16}" y="${ey + 14}" width="${ew - 32}" height="${Math.min(70, eh / 3)}" rx="4" fill="#cbd5e1"/>`);
-  o.push(`<text x="${ex + ew / 2}" y="${ey + 14 + Math.min(70, eh / 3) / 2 + 4}" font-size="11" text-anchor="middle" fill="#1f2937">ESP32-S3</text>`);
-  o.push(`<circle cx="${ex + ew / 2}" cy="${ey + eh * 0.58}" r="15" fill="#0f172a" stroke="#64748b" stroke-width="3"/>`);
-  o.push(`<circle cx="${ex + ew / 2}" cy="${ey + eh * 0.58}" r="5" fill="#334155"/>`);
-  o.push(`<text x="${ex + ew / 2}" y="${ey + eh * 0.58 + 32}" font-size="10" text-anchor="middle" fill="#cbd5e1">fotocamera</text>`);
+  o.push(`<text x="${ex + ew / 2}" y="${ey + 14 + Math.min(70, eh / 3) / 2 + 4}" font-size="11" text-anchor="middle" fill="#1f2937">${dev ? 'ESP32' : 'ESP32-S3'}</text>`);
+  if (!dev) o.push(`<circle cx="${ex + ew / 2}" cy="${ey + eh * 0.58}" r="15" fill="#0f172a" stroke="#64748b" stroke-width="3"/>`);
+  if (!dev) o.push(`<circle cx="${ex + ew / 2}" cy="${ey + eh * 0.58}" r="5" fill="#334155"/>`);
+  if (!dev) o.push(`<text x="${ex + ew / 2}" y="${ey + eh * 0.58 + 32}" font-size="10" text-anchor="middle" fill="#cbd5e1">fotocamera</text>`);
   o.push(`<rect x="${ex + ew / 2 - 34}" y="${ey + eh - 12}" width="22" height="12" rx="3" fill="#94a3b8"/><rect x="${ex + ew / 2 + 12}" y="${ey + eh - 12}" width="22" height="12" rx="3" fill="#94a3b8"/>`);
   o.push(`<text x="${ex + ew / 2}" y="${ey + eh + 16}" font-size="10" text-anchor="middle" fill="#64748b">2 porte USB-C</text>`);
   // morsetti usati

@@ -1,5 +1,5 @@
 // Service worker: l'app funziona anche offline (il firmware si scarica solo quando serve)
-const VERSION = 'esp32lab-v37';
+const VERSION = 'esp32lab-v38';
 const SHELL = [
   './',
   'board/main.py',
@@ -44,6 +44,7 @@ const SHELL = [
   'board/projects/x_scanner3d.py',
   'board/projects/x_wifi_csi.py',
   'board/projects/x_wifi_csi_nodo.py',
+  'board/projects/x_meteo_orologio.py',
   'css/app.css',
   'icons/icon-192.png',
   'icons/icon.svg',

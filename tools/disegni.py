@@ -998,6 +998,116 @@ def d_wifi_csi_nodo():
     text(260, 18, 'Alimentazione: caricatore USB da muro per ogni scheda aggiuntiva. Nessun filo da collegare.', 7.5, 'S', GREY, 'c')
 
 
+# ------------------------------------------------------------------ ESP32 DevKit classica
+DEVKIT_SX = ['3V3', 'EN', 'VP', 'VN', '34', '35', '32', '33', '25', '26', '27', '14', '12', 'GND', '13', 'D2', 'D3', 'CMD', '5V']
+DEVKIT_DX = ['GND', '23', '22', 'TX', 'RX', '21', 'GND', '19', '18', '5', '17', '16', '4', '0', '2', '15', 'D1', 'D0', 'CLK']
+
+
+def devkit(x, y, colori):
+    """ESP32 DevKit a 38 piedini vista dall'alto, antenna in alto. colori: {etichetta: colore}."""
+    w, h = 112, 410
+    c.setFillColor(HexColor('#111827')); c.roundRect(x, y, w, h, 6, stroke=0, fill=1)
+    c.setFillColor(HexColor('#9ca3af')); c.roundRect(x + 22, y + h - 92, w - 44, 80, 3, stroke=0, fill=1)
+    c.setFillColor(HexColor('#d1d5db')); c.rect(x + 28, y + h - 30, w - 56, 14, stroke=0, fill=1)
+    text(x + w / 2, y + h - 58, 'ESP-WROOM-32', 7, 'SB', HexColor('#1f2937'), 'c')
+    c.setFillColor(HexColor('#6b7280')); c.roundRect(x + w / 2 - 12, y - 4, 24, 14, 2, stroke=0, fill=1)
+    text(x + w / 2, y + 16, 'USB', 6, 'SB', HexColor('#e5e7eb'), 'c')
+    pos = {}
+    for lato, nomi in ((0, DEVKIT_SX), (1, DEVKIT_DX)):
+        px = x + 9 if lato == 0 else x + w - 9
+        for i, n in enumerate(nomi):
+            py = y + h - 110 - i * (h - 130) / 18
+            col = colori.get(n)
+            c.setFillColor(HexColor(col) if col else HexColor('#d4a100'))
+            c.circle(px, py, 3.6 if col else 2.6, stroke=0, fill=1)
+            text(px + (8 if lato == 0 else -8), py - 2.5, n, 6.5 if col else 5.5, 'SB' if col else 'S',
+                 HexColor(col) if col else HexColor('#cbd5e1'), 'l' if lato == 0 else 'r')
+            pos[(lato, n)] = (px, py)
+    text(x + w / 2, y - 16, 'ESP32 DevKit', 9, 'SB', black, 'c')
+    return pos
+
+
+def _cartellino(x, y, s, col, verso='d'):
+    """Etichetta con la destinazione sotto (d) o sopra (u) un piedino."""
+    dy = -22 if verso == 'd' else 14
+    c.setStrokeColor(HexColor(col)); c.setLineWidth(2); c.line(x, y, x, y + (dy + 10 if verso == 'd' else dy - 2))
+    c.saveState(); c.translate(x, y + dy); c.rotate(90 if verso == 'u' else -90)
+    etichetta(0, -3, s, HexColor(col), 'l', 6.5)
+    c.restoreState()
+
+
+@disegno
+def d_meteo_orologio():
+    LCDP = [('VSS', 'GND', '#111827'), ('VDD', '5V', '#dc2626'), ('V0', 'pot.', '#6b7280'), ('RS', 'GPIO4', '#16a34a'),
+            ('RW', 'GND', '#111827'), ('E', 'GPIO5', '#ca8a04'), ('D0', '', ''), ('D1', '', ''), ('D2', '', ''), ('D3', '', ''),
+            ('D4', 'GPIO32', '#2563eb'), ('D5', 'GPIO33', '#0891b2'), ('D6', 'GPIO15', '#7c3aed'), ('D7', 'GPIO2', '#db2777'),
+            ('A', '220Ω→5V', '#dc2626'), ('K', 'GND', '#111827')]
+    SEGP = {1: ('e', 'GPIO18', '#0891b2'), 2: ('d', 'GPIO17', '#16a34a'), 3: ('dp', 'GPIO22', '#db2777'),
+            4: ('c', 'GPIO16', '#ca8a04'), 5: ('g', 'GPIO21', '#7c3aed'), 6: ('C4', '220Ω→GPIO27', '#6b7280'),
+            7: ('b', 'GPIO14', '#ea580c'), 8: ('C3', '220Ω→GPIO26', '#6b7280'), 9: ('C2', '220Ω→GPIO25', '#6b7280'),
+            10: ('f', 'GPIO19', '#2563eb'), 11: ('a', 'GPIO13', '#dc2626'), 12: ('C1', '220Ω→GPIO23', '#6b7280')}
+    usati = {}
+    for _, dest, col in LCDP:
+        if dest.startswith('GPIO'):
+            usati[dest[4:]] = col
+    for _, dest, col in SEGP.values():
+        g = dest.split('GPIO')[-1] if 'GPIO' in dest else None
+        if g:
+            usati[g] = col
+    usati.update({'5V': '#dc2626', 'GND': '#94a3b8'})
+    devkit(20, 60, usati)
+
+    # --- LCD 1602
+    lx, ly = 190, 390
+    c.setFillColor(HexColor('#15803d')); c.roundRect(lx, ly, 310, 104, 6, stroke=0, fill=1)
+    c.setFillColor(HexColor('#1e293b')); c.roundRect(lx + 30, ly + 22, 250, 58, 4, stroke=0, fill=1)
+    c.setFillColor(HexColor('#3b82f6')); c.roundRect(lx + 38, ly + 30, 234, 42, 3, stroke=0, fill=1)
+    text(lx + 46, ly + 56, 'Sab 19 Dicembre', 11, 'M', white)
+    text(lx + 46, ly + 38, '12°C Coperto', 11, 'M', white)
+    text(lx + 155, ly + 108, 'Display LCD 1602 (piedini in basso, il n. 1 a sinistra)', 7.5, 'SB', black, 'c')
+    for i, (nome, dest, col) in enumerate(LCDP):
+        px = lx + 34 + i * 16.2
+        c.setFillColor(HexColor('#d4a100')); c.circle(px, ly + 10, 3, stroke=0, fill=1)
+        text(px, ly + 0 + 16, str(i + 1), 4.8, 'S', white, 'c')
+        text(px, ly - 9, nome, 5.6, 'SB', black, 'c')
+        if dest:
+            _cartellino(px, ly - 14, dest, col, 'd')
+
+    # --- potenziometro (contrasto)
+    px, py = 210, 245
+    c.setFillColor(HexColor('#1d4ed8')); c.roundRect(px - 18, py - 12, 36, 24, 4, stroke=0, fill=1)
+    c.setFillColor(HexColor('#e5e7eb')); c.circle(px, py, 8, stroke=0, fill=1)
+    text(px, py + 18, 'potenziometro 10 kΩ', 6.5, 'SB', black, 'c')
+    for j, (lab_, col) in enumerate((('5V', '#dc2626'), ('V0 LCD', '#6b7280'), ('GND', '#111827'))):
+        qx = px - 12 + j * 12
+        c.setStrokeColor(HexColor('#9ca3af')); c.setLineWidth(1.6); c.line(qx, py - 12, qx, py - 22)
+        _cartellino(qx, py - 22, lab_, col, 'd')
+    text(px, py - 82, 'gira per il contrasto', 6.5, 'S', GREY, 'c')
+
+    # --- display a 4 cifre 5641AS
+    sx, sy = 300, 150
+    c.setFillColor(HexColor('#111111')); c.roundRect(sx, sy, 190, 82, 4, stroke=0, fill=1)
+    c.setFillColor(HexColor('#e5e7eb')); c.rect(sx, sy - 10, 190, 10, stroke=0, fill=1)
+    text(sx + 95, sy - 8, '5641AS · punti in basso · C = cifra', 6, 'SB', GREY, 'c')
+    for k in range(4):
+        cx = sx + 26 + k * 46
+        c.setStrokeColor(HexColor('#3f3f46')); c.setLineWidth(5)
+        c.rect(cx - 10, sy + 20, 20, 44, stroke=1, fill=0); c.line(cx - 10, sy + 42, cx + 10, sy + 42)
+        c.setFillColor(HexColor('#3f3f46')); c.circle(cx + 17, sy + 16, 2.5, stroke=0, fill=1)
+    for n in range(1, 13):
+        if n <= 6:
+            qx, qy, verso = sx + 20 + (n - 1) * 30, sy - 10, 'd'
+        else:
+            qx, qy, verso = sx + 20 + (12 - n) * 30, sy + 82, 'u'
+        seg, dest, col = SEGP[n]
+        c.setFillColor(HexColor('#d4a100')); c.circle(qx, qy, 3, stroke=0, fill=1)
+        text(qx + 5, qy + (-9 if verso == 'd' else 4), '%d %s' % (n, seg), 5.6, 'SB', black, 'l')
+        _cartellino(qx, qy + (-4 if verso == 'd' else 4), dest, col, verso)
+
+    text(258, 22, 'Le 4 resistenze da 220 Ω vanno sui piedini delle cifre (12, 9, 8, 6), non sui segmenti.', 7.2, 'S', GREY, 'c')
+    text(258, 10, 'GND e 5V: piedini GND e 5V (o VIN) della scheda; l’LCD si alimenta a 5 V.', 7.2, 'S', GREY, 'c')
+
+
 def alimentatore5v(x, y):
     c.setFillColor(HexColor('#1f2937')); c.roundRect(x, y, 70, 34, 5, stroke=0, fill=1)
     text(x + 35, y + 20, '5 V  3 A', 8, 'SB', white, 'c')

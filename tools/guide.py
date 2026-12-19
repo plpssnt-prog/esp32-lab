@@ -125,7 +125,8 @@ NICE = {'LED': 'LED', 'Pulsante': 'Pulsante', 'Buzzer': 'Buzzer passivo', 'Poten
         'ULN2003': 'ULN2003 + motore 28BYJ-48', 'MAX7219': 'Matrice 8×8 MAX7219', 'OLED': 'Display OLED',
         'MPU-6050': 'MPU-6050', 'Anello': 'Anello LED WS2812', 'PIR': 'Sensore PIR', 'L298N': 'Driver motori L298N',
         'Sensore': 'Sensori di linea TCRT5000', 'Partitore': 'Partitore (resistenze)', 'Resistenza': 'Resistenza 10 kΩ',
-        'Umidità': 'Sensori di umidità A e B', 'MOSFET': 'Moduli MOSFET D4184', 'Batteria': 'Batteria 12 V (via 100 kΩ)'}
+        'Umidità': 'Sensori di umidità A e B', 'MOSFET': 'Moduli MOSFET D4184', 'Batteria': 'Batteria 12 V (via 100 kΩ)',
+        'Cifre': 'Display 4 cifre 5641AS', 'LCD': 'Display LCD 1602'}
 ALT = {'#2563eb': '#16a34a', '#9333ea': '#0891b2'}
 
 
