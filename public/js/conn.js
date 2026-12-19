@@ -396,11 +396,13 @@ export class Conn extends EventTarget {
 
   async _putBLE(name, bytes, sys = false) {
     const n = 360;
+    // via Internet ogni pezzo fa il giro dal ponte Cloudflare: diamo piu' tempo alla risposta
+    const attesa = this.kind === 'net' ? 30000 : 10000;
     if (bytes.length === 0) bytes = enc.encode('\n');
     for (let o = 0; o < bytes.length; o += n) {
       const part = bytes.slice(o, o + n);
       const end = o + n >= bytes.length;
-      const ack = this.waitMsg((m) => m.t === 'ack' && m.f === name && m.o === o + part.length, 10000);
+      const ack = this.waitMsg((m) => m.t === 'ack' && m.f === name && m.o === o + part.length, attesa);
       await this.send({ t: 'put', f: name, o, d: b64(part), end, sys });
       await ack;
       this.emit('progress', { file: name, done: o + part.length, total: bytes.length });
@@ -458,7 +460,20 @@ export class Conn extends EventTarget {
         return ok;
       }
       if ((this.kind === 'ble' || this.kind === 'net') && this.info) {
-        await this._putBLE('main.py', bytes, true);
+        // ferma il progetto: una fotocamera o un ciclo pesante rallentano le risposte
+        await this.send({ t: 'stop' });
+        await new Promise((r) => setTimeout(r, 1500));
+        // il file arriva in main.py.tmp e sostituisce main.py solo alla fine:
+        // se il trasferimento si interrompe, il runtime vecchio resta intatto e si riprova da capo
+        let errore;
+        for (let tentativo = 0; tentativo < 2; tentativo++) {
+          try {
+            await this._putBLE('main.py', bytes, true);
+            errore = null;
+            break;
+          } catch (e) { errore = e; }
+        }
+        if (errore) throw new Error('Trasferimento interrotto (' + errore.message + '). Il runtime vecchio è ancora a posto: riprova, oppure usa Bluetooth o USB.');
         await this.send({ t: 'reset' });
         return true;
       }

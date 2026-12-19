@@ -556,16 +556,25 @@ async function boardPage() {
       'serial' in navigator ? null : ('usb' in navigator ? h('p', { class: 'hint' }, 'Sul telefono si usa WebUSB: se non funziona, fai questo passo da Chrome su PC.') : h('p', { class: 'callout' }, 'Questo browser non può collegarsi via USB: usa Chrome su PC o su Android.')),
     ),
     passo('2 · Installa il runtime ESP32 Lab', 'rt',
-      h('p', {}, 'È il programma fisso della scheda (main.py): attiva il Bluetooth, riceve i progetti e li esegue. Collega la scheda via USB (dopo il passo 1 va bene anche la porta «USB»), poi premi il pulsante.'),
+      h('p', {}, 'È il programma fisso della scheda (main.py): attiva il Bluetooth, riceve i progetti e li esegue. La prima volta collega la scheda via USB (dopo il passo 1 va bene anche la porta «USB»). Per gli aggiornamenti basta che sia già collegata via Bluetooth o Internet: il progetto viene fermato, il runtime nuovo arriva a pezzi (via Internet ci vuole circa un minuto) e la scheda si riavvia.'),
       h('div', { class: 'btn-row' },
         h('button', { class: 'btn', onclick: () => guard(async () => {
           if (!conn.connected) await conn.connectUSB();
           if (!conn.connected) return;
           const code = await (await fetch('board/main.py')).text();
-          clog('Installo il runtime…');
-          await conn.installRuntime(code);
+          clog('Installo il runtime' + ({ ble: ' via Bluetooth', net: ' via Internet' }[conn.kind] || '') + '…');
+          let quarto = 0;
+          const onProg = (ev) => {
+            const q = Math.floor(ev.detail.done * 4 / ev.detail.total);
+            if (ev.detail.file === 'main.py' && q > quarto && q < 4) { quarto = q; clog('… ' + q * 25 + '%'); }
+          };
+          conn.addEventListener('progress', onProg);
+          try { await conn.installRuntime(code); } finally { conn.removeEventListener('progress', onProg); }
           clog('Runtime installato ✓', 'ok');
-          toast('Runtime installato: ora puoi usare anche il Bluetooth', 'ok');
+          if (conn.kind === 'net' || conn.kind === 'ble') {
+            clog('La scheda si riavvia: tra circa 20 secondi si ricollega da sola (se no, ricollegala tu).');
+            toast('Runtime installato: la scheda si riavvia', 'ok');
+          } else toast('Runtime installato: ora puoi usare anche il Bluetooth', 'ok');
           updInfo();
         }) }, conn.info ? 'Aggiorna il runtime' : 'Installa il runtime'),
       ),
