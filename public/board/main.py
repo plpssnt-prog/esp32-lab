@@ -7,7 +7,7 @@
 import sys, gc, os, json, time, machine, binascii
 import asyncio
 
-VER = '1.9.2'
+VER = '1.9.3'
 CFG = 'lab.json'
 NUS = '6E400001-B5A3-F393-E0A9-E50E24DCCA9E'
 NUS_TX = '6E400003-B5A3-F393-E0A9-E50E24DCCA9E'
@@ -138,7 +138,9 @@ class Lab:
         self._ws_morto = False
         self.netlog = []            # diario dei collegamenti a Internet (per la pagina Scheda)
         self._fase = 'avvio'
+        self._fase_t = 0
         self._t_su = 0
+        self._guardia = None
         self.running = False
         self.ble = None
         self.reply = reply
@@ -315,6 +317,21 @@ class Lab:
             self.netlog.pop(0)
         print('Internet:', riga)
         self._out({'t': 'netlog', 'v': riga})
+
+    def _fasi(self, nome):
+        self._fase = nome
+        self._fase_t = time.ticks_ms()
+
+    async def _guardiano(self):
+        """Se il collegamento resta fermo nella stessa fase per piu' di 60 s, lo annoto e riparto."""
+        while True:
+            await asyncio.sleep(10)
+            if self._fase in ('collegata', 'attesa', 'Wi-Fi') or not self.cloud_task:
+                continue
+            ferma = time.ticks_diff(time.ticks_ms(), self._fase_t) // 1000
+            if ferma > 60:
+                self._nlog('Bloccata nella fase %s da %d s: riavvio il collegamento' % (self._fase, ferma))
+                self.start_cloud()
 
     @staticmethod
     def _rssi():
@@ -530,8 +547,11 @@ class Lab:
             self.cloud_task.cancel()
             self.cloud_task = None
         self.ws_ok = False
+        self._fasi('avvio')
         if (self.cfg.get('cloud') or {}).get('url'):
             self.cloud_task = asyncio.create_task(self.cloud_loop())
+            if not self._guardia:
+                self._guardia = asyncio.create_task(self._guardiano())
 
     async def cloud_loop(self):
         attesa = 2
@@ -542,11 +562,13 @@ class Lab:
             if not self.cfg.get('ssid'):
                 await asyncio.sleep(30)
                 continue
+            self._fasi('Wi-Fi')
             if not await self.wifi():
+                self._fasi('attesa')
                 await asyncio.sleep(15)
                 continue
             self._sessione_ok = False
-            self._fase = 'avvio'
+            self._fasi('avvio')
             try:
                 await self._ws_sessione(c)
                 if self._sessione_ok:
@@ -573,6 +595,7 @@ class Lab:
                         self.ip = None      # Wi-Fi caduto: al prossimo giro si ricollega
                 except Exception:
                     pass
+            self._fasi('attesa')
             await asyncio.sleep(attesa)
             attesa = 2 if self._sessione_ok else min(30, attesa * 2)
 
@@ -600,38 +623,49 @@ class Lab:
             host, porta = host.split(':')
             porta = int(porta)
         t0 = time.ticks_ms()
-        self._fase = 'DNS'
+        self._fasi('DNS')
         import socket
-        socket.getaddrinfo(host, porta)      # misuro a parte il DNS (bloccante)
+        ai = socket.getaddrinfo(host, porta, 0, socket.SOCK_STREAM)[0]
         t_dns = time.ticks_diff(time.ticks_ms(), t0)
-        self._fase = 'TLS'
-        ctx = None
-        if sicuro:
-            import ssl
-            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-            ctx.verify_mode = ssl.CERT_NONE
+        # Collegamento e cifratura (TLS) in modo bloccante ma con un tempo massimo:
+        # la versione asincrona del TLS poteva restare ferma per sempre senza errori.
+        # Blocca la scheda 1-3 secondi a ogni collegamento, poi tutto torna asincrono.
+        self._fasi('collegamento TCP')
         gc.collect()
-        r, w = await asyncio.wait_for(asyncio.open_connection(host, porta, ssl=ctx) if ctx else asyncio.open_connection(host, porta), 20)
-        t_tls = time.ticks_diff(time.ticks_ms(), t0)
-        self._fase = 'risposta del ponte'
+        sk = socket.socket(ai[0], ai[1], ai[2])
         try:
+            sk.settimeout(15)
+            sk.connect(ai[-1])
+            if sicuro:
+                self._fasi('TLS')
+                import ssl
+                ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                ctx.verify_mode = ssl.CERT_NONE
+                sk = ctx.wrap_socket(sk, server_hostname=host)
+            t_tls = time.ticks_diff(time.ticks_ms(), t0)
+            self._fasi('risposta del ponte')
             chiave = binascii.b2a_base64(os.urandom(16)).strip().decode()
-            w.write(('GET /api/ws?role=board&dev=%s&key=%s HTTP/1.1\r\nHost: %s\r\n'
-                     'Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n'
-                     'Sec-WebSocket-Version: 13\r\n\r\n' % (c['dev'], c['key'], host, chiave)).encode())
-            await w.drain()
-            riga = await asyncio.wait_for(r.readline(), 15)
-            if b' 101' not in riga:
-                raise OSError('risposta ' + riga.decode().strip())
+            sk.write(('GET /api/ws?role=board&dev=%s&key=%s HTTP/1.1\r\nHost: %s\r\n'
+                      'Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n'
+                      'Sec-WebSocket-Version: 13\r\n\r\n' % (c['dev'], c['key'], host, chiave)).encode())
+            riga = sk.readline()
+            if not riga or b' 101' not in riga:
+                raise OSError('risposta ' + (riga or b'vuota').decode().strip())
             while True:
-                h = await r.readline()
+                h = sk.readline()
                 if not h or h == b'\r\n':
                     break
+            sk.setblocking(False)
+        except BaseException:
+            sk.close()
+            raise
+        r = w = asyncio.StreamReader(sk)
+        try:
             self.net_q = []
             self.ws_ok = True
             self._sessione_ok = True
             self._rx_ms = time.ticks_ms()
-            self._fase = 'collegata'
+            self._fasi('collegata')
             self._t_su = time.ticks_ms()
             self._nlog('Collegata al ponte in %.1f s (DNS %d ms, TLS %d ms)' % (time.ticks_diff(time.ticks_ms(), t0) / 1000, t_dns, t_tls - t_dns))
             self.log('Collegata a Internet')
