@@ -1027,85 +1027,205 @@ def devkit(x, y, colori):
     return pos
 
 
-def _cartellino(x, y, s, col, verso='d'):
-    """Etichetta con la destinazione sotto (d) o sopra (u) un piedino."""
-    dy = -22 if verso == 'd' else 14
-    c.setStrokeColor(HexColor(col)); c.setLineWidth(2); c.line(x, y, x, y + (dy + 10 if verso == 'd' else dy - 2))
-    c.saveState(); c.translate(x, y + dy); c.rotate(90 if verso == 'u' else -90)
-    etichetta(0, -3, s, HexColor(col), 'l', 6.5)
+# ------------------------------------------------------------------ orologio e meteo (ESP32 DevKit, due breadboard)
+INT_RIGA = {v: k for k, v in ETICHETTA_RIGA.items()}     # lettera stampata -> riga interna di bb()
+
+
+def F(foro, nome):
+    """Foro per nome stampato: 'j9', 'a28', '+30', '-29'."""
+    if nome[0] in '+-':
+        return foro(int(nome[1:]), nome[0] + 'b')
+    return foro(int(nome[1:]), INT_RIGA[nome[0]])
+
+
+def via(pts, col, w=3.0):
+    """Filo morbido che passa per i punti (Catmull-Rom)."""
+    c.setStrokeColor(col); c.setLineWidth(w); c.setLineCap(1); c.setLineJoin(1)
+    pa = c.beginPath(); pa.moveTo(*pts[0])
+    P = [pts[0]] + list(pts) + [pts[-1]]
+    for i in range(1, len(P) - 2):
+        p0, p1, p2, p3 = P[i - 1], P[i], P[i + 1], P[i + 2]
+        pa.curveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6,
+                   p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, *p2)
+    c.drawPath(pa, stroke=1, fill=0)
+    c.setFillColor(col)
+    for q in (pts[0], pts[-1]):
+        c.circle(*q, 3.0, stroke=0, fill=1)
+
+
+def ponte(p0, p1, col, h):
+    """Ponticello ad arco (h > 0 verso l'alto, < 0 verso il basso)."""
+    d = 6 if p1[0] > p0[0] else -6
+    mx = (p0[0] + p1[0]) / 2
+    via([p0, (p0[0] + d, p0[1] + h * 0.75), (mx, p0[1] + h), (p1[0] - d, p1[1] + h * 0.75), p1], col, 2.6)
+
+
+# Breadboard di destra: display a 4 cifre (piedini 1-6 nella fila d, 7-12 nella fila h, colonne 8-13)
+MO_SEG = [  # (foro, GPIO, colore, cosa)  in alto: dal piedino piu' alto; in basso: dal piu' alto
+    ('j22', '23', '#65a30d', 'cifra 4, dopo la resistenza'),
+    ('j13', '22', '#ea580c', 'segmento b, piedino 7'),
+    ('j10', '21', '#2563eb', 'segmento f, piedino 10'),
+    ('j9', '19', '#dc2626', 'segmento a, piedino 11'),
+    ('a8', '18', '#0891b2', 'segmento e, piedino 1'),
+    ('a9', '5', '#16a34a', 'segmento d, piedino 2'),
+    ('a10', '17', '#db2777', 'punto, piedino 3'),
+    ('a11', '16', '#ca8a04', 'segmento c, piedino 4'),
+    ('a12', '4', '#7c3aed', 'segmento g, piedino 5'),
+    ('a24', '2', '#0d9488', 'cifra 3, dopo la resistenza'),
+    ('a26', '15', '#a16207', 'cifra 2, dopo la resistenza'),
+    ('a28', '13', '#4b5563', 'cifra 1, dopo la resistenza'),
+]
+MO_PONTI = [('i8', 'i28', '#4b5563', 'cifra 1, piedino 12', 44), ('i11', 'i26', '#a16207', 'cifra 2, piedino 9', 30),
+            ('i12', 'i24', '#0d9488', 'cifra 3, piedino 8', 16), ('c13', 'c22', '#65a30d', 'cifra 4, piedino 6', -16)]
+MO_RES = [22, 24, 26, 28]
+
+# LCD fuori dalla breadboard (cavetti con la femmina sui suoi piedini); breadboard di sinistra: potenziometro e resistenza
+MO_LCD = ['VSS', 'VDD', 'V0', 'RS', 'RW', 'E', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'A', 'K']
+MO_LCD_FILI = [('RS', '32', '#16a34a'), ('E', '33', '#ca8a04'), ('D4', '25', '#2563eb'),
+               ('D5', '26', '#0891b2'), ('D6', '27', '#7c3aed'), ('D7', '14', '#db2777')]
+MO_LCD_BB = [('VSS', '-2'), ('VDD', '+3'), ('V0', 'b8'), ('RW', '-5'), ('A', 'b14'), ('K', '-16')]
+MO_LCD_PONTI = [('a6', '-6', 'potenziometro, piedino sinistro'), ('a10', '+10', 'potenziometro, piedino destro')]
+ROSSO, NERO = HexColor('#dc2626'), HexColor('#111827')
+
+
+def _display_bb(foro, P=8):
+    """5641AS a dimensione vera (50 x 19 mm): copre le colonne 1-20 tra le file d e h."""
+    top, bot = F(foro, 'h%d' % P), F(foro, 'd%d' % P)
+    cx = top[0] + 2.5 * SP; cy = (top[1] + bot[1]) / 2
+    w, h = 19.8 * SP, 7.5 * SP
+    c.saveState(); c.setFillAlpha(0.92)
+    c.setFillColor(HexColor('#18181b')); c.roundRect(cx - w / 2, cy - h / 2, w, h, 3, stroke=0, fill=1)
     c.restoreState()
+    for k in range(4):
+        dx = cx - w / 2 + 34 + k * 74
+        c.setStrokeColor(HexColor('#3f3f46')); c.setLineWidth(6)
+        c.rect(dx, cy - 28, 30, 58, stroke=1, fill=0); c.line(dx, cy + 1, dx + 30, cy + 1)
+        c.setFillColor(HexColor('#3f3f46')); c.circle(dx + 42, cy - 32, 3, stroke=0, fill=1)
+    text(cx + w / 2 - 6, cy + h / 2 - 11, '5641AS', 7, 'SB', HexColor('#a1a1aa'), 'r')
+    text(cx - w / 2 + 6, cy - h / 2 + 5, 'punti in basso', 6.5, 'S', HexColor('#a1a1aa'))
+    for n in range(1, 13):
+        q = F(foro, ('d%d' % (P + n - 1)) if n <= 6 else ('h%d' % (P + 12 - n)))
+        c.setFillColor(HexColor('#d4a100')); c.circle(*q, 3.4, stroke=0, fill=1)
+        text(q[0], q[1] + (8 if n <= 6 else -13), str(n), 7, 'SB', white, 'c')
+
+
+@disegno
+def d_meteo_orologio_dx():
+    """Breadboard di destra: display a 4 cifre. ESP32 a sinistra: si usano i piedini del lato destro."""
+    usati = {g: col for _, g, col, _ in MO_SEG}
+    pos = devkit(10, 115, usati)
+    foro = bb(200, 210, 30, sotto=False)
+    text(462, 446, 'Breadboard di destra', 9, 'SB', black, 'c')
+    _display_bb(foro)
+    for col in MO_RES:
+        resistenza(F(foro, 'f%d' % col), F(foro, 'e%d' % col), B220)
+    for a, b, col, _, h in MO_PONTI:
+        ponte(F(foro, a), F(foro, b), HexColor(col), h)
+    alti = [m for m in MO_SEG if m[0][0] == 'j']
+    bassi = [m for m in MO_SEG if m[0][0] == 'a']
+    n = len(alti)
+    for i, (h, g, col, _) in enumerate(alti):
+        p, q = pos[(1, g)], F(foro, h)
+        yt = 478 + 16 * (n - i)
+        via([p, (p[0] + 24 + 8 * (n - i), p[1] + 6), (p[0] + 44 + 10 * (n - i), yt - 20), (q[0] - 30, yt), (q[0], yt - 30), q], HexColor(col))
+    for i, (h, g, col, _) in enumerate(bassi):
+        q = F(foro, h)
+        if g == '13':   # e' sul lato sinistro: il filo passa sotto la scheda
+            p = pos[(0, g)]
+            via([p, (p[0] - 20, p[1] - 12), (p[0] - 22, 104), (40, 82), (150, 70), (q[0] - 40, 84), (q[0], 150), q], HexColor(col))
+            continue
+        p = pos[(1, g)]
+        yb = 196 - 14 * i
+        via([p, (p[0] + 22 + 6 * i, p[1] - 4), (p[0] + 40 + 9 * i, yb + 12), (q[0] - 16, yb), q], HexColor(col))
+    text(462, 40, 'Resistenze da 220 Ω a cavallo del solco nelle colonne 22, 24, 26 e 28; i ponticelli portano le cifre alle resistenze.', 7.5, 'S', GREY, 'c')
+
+
+d_meteo_orologio_dx.size = (740, 590)
+
+
+@disegno
+def d_meteo_orologio_sx():
+    """Lato sinistro: LCD (fuori dalla breadboard) e breadboard con potenziometro. ESP32 a destra."""
+    usati = {g: col for _, g, col in MO_LCD_FILI}
+    usati.update({'5V': '#dc2626', 'GND': '#94a3b8'})
+    pos = devkit(612, 40, usati)
+    foro = bb(40, 330, 20)
+    text(222, 568, 'Breadboard di sinistra', 9, 'SB', black, 'c')
+    pts = potenziometro_bb(foro, 6)
+    text(pts[2][0] + 34, pts[2][1] + 20, 'potenziometro (contrasto)', 7, 'SB', GREY, 'l')
+    resistenza(F(foro, 'a14'), F(foro, '+14'), B220)
+    for a, b, _ in MO_LCD_PONTI:
+        via([F(foro, a), F(foro, b)], ROSSO if b[0] == '+' else NERO, 2.6)
+    # LCD 1602 visto davanti: i piedini sono sul bordo in alto
+    lx, ly, lw, lh = 40, 40, 504, 190
+    c.setFillColor(HexColor('#15803d')); c.roundRect(lx, ly, lw, lh, 6, stroke=0, fill=1)
+    c.setFillColor(HexColor('#1e293b')); c.roundRect(lx + 50, ly + 34, lw - 100, 92, 4, stroke=0, fill=1)
+    c.setFillColor(HexColor('#3b82f6')); c.roundRect(lx + 60, ly + 44, lw - 120, 72, 3, stroke=0, fill=1)
+    text(lx + 74, ly + 86, 'Sab 19 Dicembre', 18, 'M', white)
+    text(lx + 74, ly + 56, '12°C Coperto', 18, 'M', white)
+    text(lx + lw / 2, ly + 14, 'Display LCD 1602 (fuori dalla breadboard: cavetti con la femmina sui suoi piedini)', 8, 'SB', white, 'c')
+    P = {}
+    for i, nome in enumerate(MO_LCD):
+        q = (lx + 48 + i * SP, ly + lh - 12)
+        P[nome] = q
+        c.setFillColor(HexColor('#d4a100')); c.circle(*q, 3.4, stroke=0, fill=1)
+        text(q[0], ly + lh - 26, str(i + 1), 5.8, 'SB', white, 'c')
+        c.saveState(); c.translate(q[0] + 2.5, ly + lh - 32); c.rotate(-90)
+        text(0, 0, nome, 6.2, 'SB', HexColor('#d1fae5'))
+        c.restoreState()
+    for nome, h in MO_LCD_BB:
+        p, q = P[nome], F(foro, h)
+        col = ROSSO if h[0] == '+' or nome == 'A' else (NERO if h[0] == '-' else HexColor('#6b7280'))
+        via([p, (p[0], p[1] + 24), (q[0], q[1] - 30), q], col)
+    n = len(MO_LCD_FILI)
+    for i, (nome, g, col) in enumerate(MO_LCD_FILI):
+        p, q = P[nome], pos[(0, g)]
+        via([p, (p[0], p[1] + 14 + 8 * (n - i)), (p[0] + 30, q[1]), (q[0] - 40, q[1]), q], HexColor(col))
+    p5, pg = pos[(0, '5V')], pos[(0, 'GND')]
+    pp, pm = F(foro, '+20'), F(foro, '-19')
+    via([p5, (p5[0] - 26, p5[1] + 4), (pp[0] + 60, pp[1] - 30), (pp[0] + 10, pp[1] - 16), pp], ROSSO)
+    via([pg, (pg[0] - 26, pg[1] + 4), (pm[0] + 70, pm[1] - 40), (pm[0] + 6, pm[1] - 22), pm], NERO)
+    text(290, 590, 'Fili rossi alla fila +, neri alla fila –. Resistenza da 220 Ω da a14 alla fila + (luce dello schermo).', 7.5, 'S', GREY, 'c')
+
+
+d_meteo_orologio_sx.size = (740, 610)
 
 
 @disegno
 def d_meteo_orologio():
-    LCDP = [('VSS', 'GND', '#111827'), ('VDD', '5V', '#dc2626'), ('V0', 'pot.', '#6b7280'), ('RS', 'GPIO4', '#16a34a'),
-            ('RW', 'GND', '#111827'), ('E', 'GPIO5', '#ca8a04'), ('D0', '', ''), ('D1', '', ''), ('D2', '', ''), ('D3', '', ''),
-            ('D4', 'GPIO32', '#2563eb'), ('D5', 'GPIO33', '#0891b2'), ('D6', 'GPIO15', '#7c3aed'), ('D7', 'GPIO2', '#db2777'),
-            ('A', '220Ω→5V', '#dc2626'), ('K', 'GND', '#111827')]
-    SEGP = {1: ('e', 'GPIO18', '#0891b2'), 2: ('d', 'GPIO17', '#16a34a'), 3: ('dp', 'GPIO22', '#db2777'),
-            4: ('c', 'GPIO16', '#ca8a04'), 5: ('g', 'GPIO21', '#7c3aed'), 6: ('C4', '220Ω→GPIO27', '#6b7280'),
-            7: ('b', 'GPIO14', '#ea580c'), 8: ('C3', '220Ω→GPIO26', '#6b7280'), 9: ('C2', '220Ω→GPIO25', '#6b7280'),
-            10: ('f', 'GPIO19', '#2563eb'), 11: ('a', 'GPIO13', '#dc2626'), 12: ('C1', '220Ω→GPIO23', '#6b7280')}
-    usati = {}
-    for _, dest, col in LCDP:
-        if dest.startswith('GPIO'):
-            usati[dest[4:]] = col
-    for _, dest, col in SEGP.values():
-        g = dest.split('GPIO')[-1] if 'GPIO' in dest else None
-        if g:
-            usati[g] = col
-    usati.update({'5V': '#dc2626', 'GND': '#94a3b8'})
-    devkit(20, 60, usati)
+    """Immagine della PWA: le due breadboard una sopra l'altra."""
+    c.saveState(); c.translate(0, 600); d_meteo_orologio_dx(); c.restoreState()
+    d_meteo_orologio_sx()
 
-    # --- LCD 1602
-    lx, ly = 190, 390
-    c.setFillColor(HexColor('#15803d')); c.roundRect(lx, ly, 310, 104, 6, stroke=0, fill=1)
-    c.setFillColor(HexColor('#1e293b')); c.roundRect(lx + 30, ly + 22, 250, 58, 4, stroke=0, fill=1)
-    c.setFillColor(HexColor('#3b82f6')); c.roundRect(lx + 38, ly + 30, 234, 42, 3, stroke=0, fill=1)
-    text(lx + 46, ly + 56, 'Sab 19 Dicembre', 11, 'M', white)
-    text(lx + 46, ly + 38, '12°C Coperto', 11, 'M', white)
-    text(lx + 155, ly + 108, 'Display LCD 1602 (piedini in basso, il n. 1 a sinistra)', 7.5, 'SB', black, 'c')
-    for i, (nome, dest, col) in enumerate(LCDP):
-        px = lx + 34 + i * 16.2
-        c.setFillColor(HexColor('#d4a100')); c.circle(px, ly + 10, 3, stroke=0, fill=1)
-        text(px, ly + 0 + 16, str(i + 1), 4.8, 'S', white, 'c')
-        text(px, ly - 9, nome, 5.6, 'SB', black, 'c')
-        if dest:
-            _cartellino(px, ly - 14, dest, col, 'd')
 
-    # --- potenziometro (contrasto)
-    px, py = 210, 245
-    c.setFillColor(HexColor('#1d4ed8')); c.roundRect(px - 18, py - 12, 36, 24, 4, stroke=0, fill=1)
-    c.setFillColor(HexColor('#e5e7eb')); c.circle(px, py, 8, stroke=0, fill=1)
-    text(px, py + 18, 'potenziometro 10 kΩ', 6.5, 'SB', black, 'c')
-    for j, (lab_, col) in enumerate((('5V', '#dc2626'), ('V0 LCD', '#6b7280'), ('GND', '#111827'))):
-        qx = px - 12 + j * 12
-        c.setStrokeColor(HexColor('#9ca3af')); c.setLineWidth(1.6); c.line(qx, py - 12, qx, py - 22)
-        _cartellino(qx, py - 22, lab_, col, 'd')
-    text(px, py - 82, 'gira per il contrasto', 6.5, 'S', GREY, 'c')
+d_meteo_orologio.size = (740, 1190)
 
-    # --- display a 4 cifre 5641AS
-    sx, sy = 300, 150
-    c.setFillColor(HexColor('#111111')); c.roundRect(sx, sy, 190, 82, 4, stroke=0, fill=1)
-    c.setFillColor(HexColor('#e5e7eb')); c.rect(sx, sy - 10, 190, 10, stroke=0, fill=1)
-    text(sx + 95, sy - 8, '5641AS · punti in basso · C = cifra', 6, 'SB', GREY, 'c')
-    for k in range(4):
-        cx = sx + 26 + k * 46
-        c.setStrokeColor(HexColor('#3f3f46')); c.setLineWidth(5)
-        c.rect(cx - 10, sy + 20, 20, 44, stroke=1, fill=0); c.line(cx - 10, sy + 42, cx + 10, sy + 42)
-        c.setFillColor(HexColor('#3f3f46')); c.circle(cx + 17, sy + 16, 2.5, stroke=0, fill=1)
-    for n in range(1, 13):
-        if n <= 6:
-            qx, qy, verso = sx + 20 + (n - 1) * 30, sy - 10, 'd'
-        else:
-            qx, qy, verso = sx + 20 + (12 - n) * 30, sy + 82, 'u'
-        seg, dest, col = SEGP[n]
-        c.setFillColor(HexColor('#d4a100')); c.circle(qx, qy, 3, stroke=0, fill=1)
-        text(qx + 5, qy + (-9 if verso == 'd' else 4), '%d %s' % (n, seg), 5.6, 'SB', black, 'l')
-        _cartellino(qx, qy + (-4 if verso == 'd' else 4), dest, col, verso)
+PAGINE = {'meteo_orologio': [('Breadboard di destra: il display a 4 cifre', 'meteo_orologio_dx'),
+                             ('Lato sinistro: LCD e potenziometro', 'meteo_orologio_sx')]}
 
-    text(258, 22, 'Le 4 resistenze da 220 Ω vanno sui piedini delle cifre (12, 9, 8, 6), non sui segmenti.', 7.2, 'S', GREY, 'c')
-    text(258, 10, 'GND e 5V: piedini GND e 5V (o VIN) della scheda; l’LCD si alimenta a 5 V.', 7.2, 'S', GREY, 'c')
+
+def montaggio(pid):
+    """Passi foro per foro, dagli stessi dati del disegno."""
+    if pid != 'meteo_orologio':
+        return None
+    seg = lambda filt: ' · '.join('%s → GPIO%s (%s)' % (h, g, cosa) for h, g, _, cosa in MO_SEG if filt(h, g))
+    return [
+        ('Prepara', 'Due breadboard: una a sinistra e una a destra della ESP32 DevKit, che resta fuori dalle breadboard. I fili verso la scheda hanno la femmina sul piedino della scheda. Lavora con il cavo USB staccato.'),
+        ('Destra: il display a 4 cifre', 'A cavallo del solco, con i punti in basso: piedini 1–6 nella fila d, colonne 8–13 (il piedino 1 in d8); piedini 7–12 nella fila h (il 12 in h8, il 7 in h13).'),
+        ('Destra: 4 resistenze da 220 Ω', 'Ognuna a cavallo del solco, da f a e, nelle colonne 22, 24, 26 e 28.'),
+        ('Destra: 4 ponticelli', ' · '.join('%s → %s (%s)' % (a, b, cosa) for a, b, _, cosa, _ in MO_PONTI)),
+        ('Destra: fili in alto (fila j)', seg(lambda h, g: h[0] == 'j')),
+        ('Destra: fili in basso (fila a)', seg(lambda h, g: h[0] == 'a' and g != '13')),
+        ('Destra: l’ultimo filo', 'a28 → GPIO13 (cifra 1). Il GPIO13 è sul lato SINISTRO della scheda, in basso: il filo passa sotto la scheda, dal lato del connettore USB.'),
+        ('Sinistra: potenziometro e resistenza', 'Potenziometro con i piedini in c6, c8 e c10. Resistenza da 220 Ω da a14 alla fila + (colonna 14).'),
+        ('Sinistra: ponticelli', ' · '.join('%s → fila %s colonna %s (%s)' % (a, '+' if b[0] == '+' else '–', b[1:], nome) for a, b, nome in MO_LCD_PONTI)),
+        ('LCD: alimentazione e contrasto', 'L’LCD resta fuori dalla breadboard: cavetti maschio-femmina, con la femmina sui suoi piedini. ' + ' · '.join(
+            '%s → %s' % (nome, ('fila %s colonna %s' % ('+' if h[0] == '+' else '–', h[1:])) if h[0] in '+-' else h) for nome, h in MO_LCD_BB) + '.'),
+        ('LCD: fili verso la scheda', 'Cavetti femmina-femmina: ' + ' · '.join('%s → GPIO%s' % (nome, g) for nome, g, _ in MO_LCD_FILI) + '. Sono tutti sul lato sinistro della scheda. D0–D3 restano liberi.'),
+        ('Alimentazione della breadboard di sinistra', '5V della scheda (in basso a sinistra) → fila + colonna 20 · GND della scheda (lato sinistro) → fila – colonna 19.'),
+    ]
+
+
 
 
 def alimentatore5v(x, y):
@@ -1308,9 +1428,10 @@ def disegna(pid, top, bottom, x0=40, width=515):
     fn = D.get(pid)
     if not fn:
         return False
-    s = min(1.0, (top - bottom) / FH, width / FW)
+    fw, fh = getattr(fn, 'size', (FW, FH))
+    s = min(1.0, (top - bottom) / fh, width / fw)
     c.saveState()
-    c.translate(x0 + (width - FW * s) / 2, bottom + (top - bottom - FH * s) / 2)
+    c.translate(x0 + (width - fw * s) / 2, bottom + (top - bottom - fh * s) / 2)
     c.scale(s, s)
     fn()
     c.restoreState()

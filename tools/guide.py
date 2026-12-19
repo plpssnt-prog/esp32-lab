@@ -507,6 +507,9 @@ def pagina_cosa_serve(y, cosa, info):
 
 
 def passi_collegamento(p):
+    m = disegni.montaggio(p['id']) if hasattr(disegni, 'montaggio') else None
+    if m:
+        return m + [('Ricontrolla', 'Confronta ogni filo con i disegni e con la tabella «Tutti i collegamenti» qui sotto prima di collegare il cavo USB.')]
     out = [('Prepara la scheda', 'Con cavo e alimentatore staccati, inserisci la scheda ESP32-S3 sulla breakout rispettando il verso indicato sulla breakout.')]
     comps = componenti(p)
     for cp in comps:
@@ -522,7 +525,10 @@ def passi_collegamento(p):
 
 
 def passi_carica(p):
-    out = [('Collega il telefono', 'Collega il cavo USB-C (porta «USB» della scheda) o accendi l’alimentazione. Apri ESP32 Lab in Chrome, premi «Collega scheda» e scegli Bluetooth (o USB).')]
+    if p.get('board') == 'devkit':
+        out = [('Collega la scheda', 'Cavo USB nella ESP32 DevKit. La prima volta usa il computer con Chrome (pagina Scheda, passi 1–3: firmware, runtime e Wi-Fi); poi puoi usare anche il telefono con il Bluetooth.')]
+    else:
+        out = [('Collega il telefono', 'Collega il cavo USB-C (porta «USB» della scheda) o accendi l’alimentazione. Apri ESP32 Lab in Chrome, premi «Collega scheda» e scegli Bluetooth (o USB).')]
     if p.get('wifi'):
         out.append(('Controlla il Wi-Fi', 'Nella pagina Scheda deve esserci la tua rete a 2,4 GHz. Telefono e scheda devono essere sulla stessa rete.'))
     out.append(('Carica il progetto', f'Apri «{p["title"]}» e premi «Carica ed esegui». Dopo pochi secondi lo stato diventa «in esecuzione» e il pannello di controllo si attiva.'))
@@ -545,7 +551,19 @@ def guida(p, D, tot, code):
     disegni.c = c
     pag = 2
     livello = f'Livello {p["level"]} · {lv}' + (' · Wi-Fi' if p.get('wifi') else '') + (' · fotocamera' if p.get('cam') else '')
-    if p['id'] in disegni.D and (y - 10 - bottom) < 460:
+    if p['id'] in getattr(disegni, 'PAGINE', {}):
+        parti = disegni.PAGINE[p['id']]
+        riquadro(40, y - 6, W - 80, [f'I disegni dei collegamenti sono nelle {len(parti)} pagine seguenti, uno per breadboard, a tutta pagina. Nel «Passo passo» trovi gli stessi fili foro per foro.'], titolo='Disegni')
+        text(40, 36, livello, 8, 'S', GREY)
+        if extra:
+            riquadro(40, bottom - 12, W - 80, [extra], titolo='Perché iniziare da qui')
+            extra = None
+        for sotto_d, chiave in parti:
+            c.showPage()
+            header(titolo, sotto_d, pag, tot, p['n'])
+            disegni.disegna(chiave, H - 96, 40)
+            pag += 1
+    elif p['id'] in disegni.D and (y - 10 - bottom) < 460:
         # poco spazio: il disegno va su una pagina intera
         riquadro(40, y - 6, W - 80, ['Il disegno dei collegamenti è nella pagina seguente, a tutta pagina.'], titolo='Disegno')
         text(40, 36, livello, 8, 'S', GREY)
@@ -645,7 +663,8 @@ def immagini(D):
         if p['id'] not in disegni.D:
             continue
         pdf = os.path.join(tmp, p['id'] + '.pdf')
-        c = canvas.Canvas(pdf, pagesize=(disegni.FW + 20, disegni.FH + 20))
+        fw, fh = getattr(disegni.D[p['id']], 'size', (disegni.FW, disegni.FH))
+        c = canvas.Canvas(pdf, pagesize=(fw + 20, fh + 20))
         disegni.c = c
         c.translate(10, 10)
         disegni.D[p['id']]()

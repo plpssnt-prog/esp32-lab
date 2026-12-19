@@ -5,10 +5,11 @@
 # Display a 4 cifre 5641AS (catodo comune, senza chip): niente transistor. Le resistenze da 220 ohm
 # stanno sulle 4 cifre e il programma accende UN SEGMENTO ALLA VOLTA (8 passi, 125 volte al secondo):
 # ogni cifra porta la corrente di un solo LED e tutte le cifre hanno la stessa luce.
-#   segmenti a b c d e f g dp -> GPIO 13 14 16 17 18 19 21 22 (diretti)
-#   cifre 1 2 3 4             -> GPIO 23 25 26 27 (ognuna tramite 220 ohm)
+# Il display usa i piedini sul lato destro della scheda, l'LCD quelli sul lato sinistro.
+#   segmenti a b c d e f g dp -> GPIO 19 22 16 5 18 21 4 17 (diretti)
+#   cifre 1 2 3 4             -> GPIO 13 15 2 23 (ognuna tramite 220 ohm)
 # Display LCD 1602 (senza modulo I2C), 4 bit:
-#   RS GPIO4, E GPIO5, D4 GPIO32, D5 GPIO33, D6 GPIO15, D7 GPIO2, RW a GND,
+#   RS GPIO32, E GPIO33, D4 GPIO25, D5 GPIO26, D6 GPIO27, D7 GPIO14, RW a GND,
 #   VSS GND, VDD 5V, V0 al centrale del potenziometro (contrasto), A 5V tramite 220 ohm, K GND.
 from machine import Pin, Timer, mem32
 import asyncio, time, json, socket, sys
@@ -26,8 +27,8 @@ METEO = {0: 'Sereno', 1: 'Quasi sereno', 2: 'Poco nuvoloso', 3: 'Coperto', 45: '
          96: 'Temporale grandine', 99: 'Temporale grandine'}
 
 # ---------------------------------------------------------------- display a 4 cifre
-SEG = (13, 14, 16, 17, 18, 19, 21, 22)          # a b c d e f g dp
-DIG = (23, 25, 26, 27)                          # cifra 1..4 (catodi, tramite 220 ohm)
+SEG = (19, 22, 16, 5, 18, 21, 4, 17)            # a b c d e f g dp
+DIG = (13, 15, 2, 23)                           # cifra 1..4 (catodi, tramite 220 ohm)
 CIFRE = {'0': 0x3F, '1': 0x06, '2': 0x5B, '3': 0x4F, '4': 0x66, '5': 0x6D, '6': 0x7D, '7': 0x07,
          '8': 0x7F, '9': 0x6F, '-': 0x40, ' ': 0, 'E': 0x79, 'r': 0x50, 'o': 0x5C, 'n': 0x54, 'C': 0x39}
 # registri per scrivere piu' piedini insieme (veloce): ESP32 classica, altrimenti ESP32-S3
@@ -252,7 +253,7 @@ async def main(lab):
             CFG.update(json.load(f))
     except Exception:
         pass
-    lcd = LCD(4, 5, (32, 33, 15, 2))
+    lcd = LCD(32, 33, (25, 26, 27, 14))
     lcd.riga(0, 'ESP32 Lab')
     lcd.riga(1, 'Orologio e meteo')
     mostra('----')

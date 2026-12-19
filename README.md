@@ -87,8 +87,9 @@ wrangler.jsonc                   configurazione Worker, binding RELAY e migrazio
 ## Orologio e meteo
 
 Progetto `x_meteo_orologio.py` (livello 7, `board: 'devkit'`: ESP32 classica DevKit; lo schema usa i piedini della scheda). Display a 4 cifre 5641AS (catodo comune, senza driver) e LCD 1602 a 4 bit senza modulo I2C.
-- **Display a 4 cifre senza transistor**: si accende un segmento alla volta su tutte le cifre (anodi su GPIO13/14/16/17/18/19/21/22, catodi delle cifre su GPIO23/25/26/27 tramite 220 Ω), così ogni piedino della cifra porta al massimo un LED. Un `Timer(0)` da 1 ms scrive direttamente i registri GPIO `W1TS/W1TC`; la luminosità si regola con fasi vuote.
-- **LCD**: RS GPIO4, E GPIO5, D4–D7 GPIO32/33/15/2; contrasto con potenziometro su V0. Pagine a rotazione (tempo attuale, min/max di oggi e domani, percepita/umidità/vento, alba/tramonto).
+- **Display a 4 cifre senza transistor** (breadboard a destra della scheda, piedini del lato destro): si accende un segmento alla volta su tutte le cifre (segmenti a–g e punto su GPIO19/22/16/5/18/21/4/17, catodi delle cifre su GPIO13/15/2/23 tramite 220 Ω), così ogni piedino della cifra porta al massimo un LED. Un `Timer(0)` da 1 ms scrive direttamente i registri GPIO `W1TS/W1TC`; la luminosità si regola con fasi vuote.
+- **LCD** (fuori dalla breadboard, piedini del lato sinistro): RS GPIO32, E GPIO33, D4–D7 GPIO25/26/27/14; contrasto con potenziometro su V0 (breadboard di sinistra). Pagine a rotazione (tempo attuale, min/max di oggi e domani, percepita/umidità/vento, alba/tramonto).
+- **Disegni**: `tools/disegni.py` ha due disegni a tutta pagina (`PAGINE`) e i passi foro per foro (`montaggio()`), generati dagli stessi dati.
 - **Dati**: ora con NTP (ogni 6 h) e fuso da `utc_offset_seconds` di Open-Meteo (ora legale automatica); meteo da `api.open-meteo.com` ogni 15 min, città con `geocoding-api.open-meteo.com` (predefinita Lucca, impostazioni in `orologio.json`).
 
 ## Sensore Wi-Fi (CSI)
