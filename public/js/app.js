@@ -284,7 +284,7 @@ async function projectPage(id) {
       p.notes.length ? h('div', { class: 'callout' }, p.notes.map((n) => h('p', {}, n))) : null,
       h('p', { class: 'hint' }, 'Collega i fili con la scheda scollegata dall’alimentazione. ', h('a', { href: '#/componenti' }, 'Mappa completa dei pin')),
     ),
-    h('section', { class: 'card sticky-actions' },
+    h('section', { class: 'card' },
       h('h2', {}, 'Sulla scheda'),
       statusEl, bar,
       h('div', { class: 'btn-row' }, btnUpload, btnRun, btnStop),

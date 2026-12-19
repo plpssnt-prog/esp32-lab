@@ -66,8 +66,6 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 input[type=range]{width:100%;accent-color:var(--acc);height:30px}
 input[type=color]{width:56px;height:40px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:2px}
 .boardstatus{font-weight:600}
-.sticky-actions{position:sticky;top:60px;z-index:3;box-shadow:0 4px 14px #0000000d}
-@media(min-width:900px){.sticky-actions{top:110px}}
 .panel{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
 .panel-host.inactive .panel{opacity:.55}
 .inactive-hint{display:none}.panel-host.inactive .inactive-hint{display:block}
