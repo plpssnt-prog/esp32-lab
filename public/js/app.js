@@ -364,17 +364,27 @@ async function boardPage() {
       ['MicroPython', ((i.mp || '').split(';')[1] || i.mp || '').replace('MicroPython', '').trim().split(' on ')[0]], ['Fotocamera', i.cam ? 'supportata dal firmware' : 'non supportata'], ['Sensore Wi-Fi (CSI)', i.csi ? 'supportato dal firmware' : (i.csi === false ? 'non supportato: aggiorna il firmware' : 'aggiorna il runtime per saperlo')],
       ['Memoria libera', Math.round(i.mem / 1024) + ' KB'], ['Wi-Fi', i.ssid ? i.ssid + (i.ip ? ' · ' + i.ip : ' · non collegato') : 'non configurato'],
       ['MAC Wi-Fi', i.mac || 'aggiorna il runtime (passo 2) per vederlo'],
+      ['Segnale Wi-Fi', i.rssi == null ? (i.ip ? 'aggiorna il runtime per vederlo' : '—') : i.rssi + ' dBm · ' + (i.rssi >= -60 ? 'ottimo' : i.rssi >= -70 ? 'buono' : i.rssi >= -78 ? 'debole' : 'molto debole: avvicina la scheda al router')],
       ['Internet', i.cloud ? (i.net ? 'attivo e collegato' : 'attivo, in collegamento…') : 'non attivo'],
       ['Progetto', conn.state && conn.state.app ? conn.state.app + (conn.state.run ? ' (in esecuzione)' : ' (fermo)') : 'nessuno'],
     ];
     infoBox.append(h('table', {}, rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v)))));
+    if (i && i.netlog && i.netlog.length) {
+      infoBox.append(h('details', { class: 'netlog' }, h('summary', {}, 'Diario del collegamento a Internet'),
+        h('p', { class: 'hint' }, 'Il numero iniziale sono i secondi dall’accensione. Se il collegamento è lento, manda uno screenshot di questo elenco.'),
+        h('pre', {}, i.netlog.join('\n'))));
+    }
     if (i && i.ssid && !ssid.value) ssid.value = i.ssid;
     if (i && !bname.value) bname.value = i.name;
     updStati();
   };
   page.onInfo = updInfo;
   page.onConsole = (l) => clog(l);
-  page.onMsg = (m) => { if (m.t === 'log') clog(m.m); else if (m.t === 'err') clog(m.m, 'err'); updInfo(); };
+  page.onMsg = (m) => {
+    if (m.t === 'log') clog(m.m); else if (m.t === 'err') clog(m.m, 'err');
+    else if (m.t === 'netlog') { clog('Internet: ' + m.v); if (conn.info) { conn.info.netlog = (conn.info.netlog || []).concat(m.v).slice(-10); } }
+    updInfo();
+  };
 
   const stati = {};
   const passo = (titolo, key, ...figli) => {

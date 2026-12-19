@@ -9,6 +9,9 @@
     "run_worker_first": ["/api/*"]
   },
   "ai": { "binding": "AI" },
+  // Registro eventi: solo i console.log del codice (collegamenti delle schede),
+  // non le richieste intere (gli URL dei WebSocket contengono la chiave del dispositivo).
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
   "durable_objects": {
     "bindings": [{ "name": "RELAY", "class_name": "Relay" }]
   },

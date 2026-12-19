@@ -7,7 +7,7 @@
 import sys, gc, os, json, time, machine, binascii
 import asyncio
 
-VER = '1.9.1'
+VER = '1.9.2'
 CFG = 'lab.json'
 NUS = '6E400001-B5A3-F393-E0A9-E50E24DCCA9E'
 NUS_TX = '6E400003-B5A3-F393-E0A9-E50E24DCCA9E'
@@ -136,6 +136,9 @@ class Lab:
         self._sessione_ok = False
         self._lettore = None
         self._ws_morto = False
+        self.netlog = []            # diario dei collegamenti a Internet (per la pagina Scheda)
+        self._fase = 'avvio'
+        self._t_su = 0
         self.running = False
         self.ble = None
         self.reply = reply
@@ -215,6 +218,7 @@ class Lab:
             self._wifi_busy = False
 
     async def _wifi_collega(self, timeout):
+        t0 = time.ticks_ms()
         ssid = self.cfg.get('ssid')
         if not ssid:
             self.log('Wi-Fi non configurato: impostalo nella pagina Scheda della PWA')
@@ -239,6 +243,7 @@ class Lab:
                     break
                 await asyncio.sleep_ms(250)
         if w.isconnected():
+            self._nlog('Wi-Fi collegato in %.1f s, segnale %s dBm' % (time.ticks_diff(time.ticks_ms(), t0) / 1000, self._rssi()))
             try:
                 # senza risparmio energetico la scheda risponde subito ai messaggi da Internet
                 w.config(pm=network.WLAN.PM_NONE)
@@ -247,7 +252,11 @@ class Lab:
             self.ip = w.ifconfig()[0]
             self._out({'t': 'ip', 'ip': self.ip})
             return self.ip
-        self.log('Wi-Fi: connessione non riuscita a', ssid)
+        st = w.status()
+        motivo = {201: 'rete non trovata (lontana o a 5 GHz?)', 202: 'password sbagliata', 203: 'errore di collegamento',
+                  204: 'handshake fallito (password?)', 200: 'segnale perso'}.get(st, 'stato %s' % st)
+        self._nlog('Wi-Fi NON collegato dopo %d s: %s' % (time.ticks_diff(time.ticks_ms(), t0) // 1000, motivo))
+        self.log('Wi-Fi: connessione non riuscita a', ssid, '-', motivo)
         return None
 
     async def serve(self, handler, port=80):
@@ -298,6 +307,23 @@ class Lab:
                 self.net_q.pop(0)
             self.net_q.append((1, s.encode()))
 
+    def _nlog(self, testo):
+        """Annota un evento del collegamento a Internet (ultimi 10), visibile nella pagina Scheda."""
+        riga = '%ds %s' % (time.ticks_ms() // 1000, testo)
+        self.netlog.append(riga)
+        if len(self.netlog) > 10:
+            self.netlog.pop(0)
+        print('Internet:', riga)
+        self._out({'t': 'netlog', 'v': riga})
+
+    @staticmethod
+    def _rssi():
+        try:
+            import network
+            return network.WLAN(network.STA_IF).status('rssi')
+        except Exception:
+            return None
+
     def _err(self, e):
         import io
         s = io.StringIO()
@@ -334,6 +360,7 @@ class Lab:
                    'mtu': self.ble.mtu() if self.ble else 0,
                    'net': self.ws_ok, 'cloud': bool((self.cfg.get('cloud') or {}).get('url')),
                    'mem': gc.mem_free(), 'cam': cam, 'csi': csi,
+                   'rssi': self._rssi() if self.ip else None, 'netlog': self.netlog,
                    'mp': sys.version, 'board': sys.implementation._machine})
 
     async def start(self):
@@ -519,14 +546,23 @@ class Lab:
                 await asyncio.sleep(15)
                 continue
             self._sessione_ok = False
+            self._fase = 'avvio'
             try:
                 await self._ws_sessione(c)
+                if self._sessione_ok:
+                    self._nlog('Collegamento chiuso dal ponte dopo %d s' % (time.ticks_diff(time.ticks_ms(), self._t_su) // 1000))
             except asyncio.CancelledError:
                 raise
             except Exception as e:
                 self.ws_ok = False
-                if attesa >= 8 and not self._sessione_ok:
-                    self.log('Internet non raggiungibile, riprovo:', repr(e))
+                if self._sessione_ok:
+                    self._nlog('Collegamento caduto dopo %d s: %r' % (time.ticks_diff(time.ticks_ms(), self._t_su) // 1000, e))
+                else:
+                    gc.collect()
+                    self._nlog('Errore in fase %s: %r (memoria libera %d KB, segnale %s dBm), riprovo tra %d s'
+                               % (self._fase, e, gc.mem_free() // 1024, self._rssi(), attesa))
+                    if attesa >= 8:
+                        self.log('Internet non raggiungibile, riprovo:', repr(e))
             if self._sessione_ok:
                 # il collegamento c'era ed e' caduto: si riprova subito, senza attese lunghe
                 attesa = 2
@@ -563,19 +599,28 @@ class Lab:
         if ':' in host:
             host, porta = host.split(':')
             porta = int(porta)
+        t0 = time.ticks_ms()
+        self._fase = 'DNS'
+        import socket
+        socket.getaddrinfo(host, porta)      # misuro a parte il DNS (bloccante)
+        t_dns = time.ticks_diff(time.ticks_ms(), t0)
+        self._fase = 'TLS'
         ctx = None
         if sicuro:
             import ssl
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             ctx.verify_mode = ssl.CERT_NONE
-        r, w = await asyncio.open_connection(host, porta, ssl=ctx) if ctx else await asyncio.open_connection(host, porta)
+        gc.collect()
+        r, w = await asyncio.wait_for(asyncio.open_connection(host, porta, ssl=ctx) if ctx else asyncio.open_connection(host, porta), 20)
+        t_tls = time.ticks_diff(time.ticks_ms(), t0)
+        self._fase = 'risposta del ponte'
         try:
             chiave = binascii.b2a_base64(os.urandom(16)).strip().decode()
             w.write(('GET /api/ws?role=board&dev=%s&key=%s HTTP/1.1\r\nHost: %s\r\n'
                      'Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n'
                      'Sec-WebSocket-Version: 13\r\n\r\n' % (c['dev'], c['key'], host, chiave)).encode())
             await w.drain()
-            riga = await r.readline()
+            riga = await asyncio.wait_for(r.readline(), 15)
             if b' 101' not in riga:
                 raise OSError('risposta ' + riga.decode().strip())
             while True:
@@ -586,6 +631,9 @@ class Lab:
             self.ws_ok = True
             self._sessione_ok = True
             self._rx_ms = time.ticks_ms()
+            self._fase = 'collegata'
+            self._t_su = time.ticks_ms()
+            self._nlog('Collegata al ponte in %.1f s (DNS %d ms, TLS %d ms)' % (time.ticks_diff(time.ticks_ms(), t0) / 1000, t_dns, t_tls - t_dns))
             self.log('Collegata a Internet')
             self._info()
             self._lettore = asyncio.current_task()

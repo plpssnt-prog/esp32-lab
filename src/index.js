@@ -200,6 +200,9 @@ export default {
   },
 };
 
+// nei registri solo un pezzetto dell'id del dispositivo, mai la chiave
+const tagDev = (url) => String(url.searchParams.get('dev') || '').slice(0, 4);
+
 export class Relay extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -224,7 +227,10 @@ export class Relay extends DurableObject {
         for (const ws of this.ctx.getWebSockets('board')) { try { ws.close(1000, 'sostituita'); } catch (e) { /* */ } }
       }
       this.ctx.acceptWebSocket(server, [role]);
-      if (role === 'board') this.toApps('{"t":"net","board":true}');
+      if (role === 'board') {
+        console.log(JSON.stringify({ ev: 'scheda_collegata', dev: tagDev(url), colo: req.cf && req.cf.colo }));
+        this.toApps('{"t":"net","board":true}');
+      }
       else server.send(JSON.stringify({ t: 'net', board: this.boards().length > 0 }));
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -519,6 +525,7 @@ export class Relay extends DurableObject {
 
   async webSocketClose(ws, code) {
     const [role] = this.ctx.getTags(ws);
+    if (role === 'board') console.log(JSON.stringify({ ev: 'scheda_scollegata', codice: code }));
     try { ws.close(code === 1005 ? 1000 : code, 'chiuso'); } catch (e) { /* */ }
     if (role === 'board' && !this.boards().length) this.toApps('{"t":"net","board":false}');
   }
