@@ -364,7 +364,7 @@ async function boardPage() {
       ['MicroPython', ((i.mp || '').split(';')[1] || i.mp || '').replace('MicroPython', '').trim().split(' on ')[0]], ['Fotocamera', i.cam ? 'supportata dal firmware' : 'non supportata'], ['Sensore Wi-Fi (CSI)', i.csi ? 'supportato dal firmware' : (i.csi === false ? 'non supportato: aggiorna il firmware' : 'aggiorna il runtime per saperlo')],
       ['Memoria libera', Math.round(i.mem / 1024) + ' KB'], ['Wi-Fi', i.ssid ? i.ssid + (i.ip ? ' · ' + i.ip : ' · non collegato') : 'non configurato'],
       ['MAC Wi-Fi', i.mac || 'aggiorna il runtime (passo 2) per vederlo'],
-      ['Segnale Wi-Fi', i.rssi == null ? (i.ip ? 'aggiorna il runtime per vederlo' : '—') : i.rssi + ' dBm · ' + (i.rssi >= -60 ? 'ottimo' : i.rssi >= -70 ? 'buono' : i.rssi >= -78 ? 'debole' : 'molto debole: avvicina la scheda al router')],
+      ['Segnale Wi-Fi', i.rssi == null ? (i.ip ? 'aggiorna il runtime per vederlo' : '—') : i.rssi + ' dBm · ' + (i.rssi >= -60 ? 'ottimo' : i.rssi >= -70 ? 'buono' : i.rssi >= -75 ? 'debole: il collegamento a Internet può essere lento' : 'molto debole: avvicina la scheda al router o usa un ripetitore')],
       ['Internet', i.cloud ? (i.net ? 'attivo e collegato' : 'attivo, in collegamento…') : 'non attivo'],
       ['Progetto', conn.state && conn.state.app ? conn.state.app + (conn.state.run ? ' (in esecuzione)' : ' (fermo)') : 'nessuno'],
     ];

@@ -7,7 +7,7 @@
 import sys, gc, os, json, time, machine, binascii
 import asyncio
 
-VER = '1.9.3'
+VER = '1.9.4'
 CFG = 'lab.json'
 NUS = '6E400001-B5A3-F393-E0A9-E50E24DCCA9E'
 NUS_TX = '6E400003-B5A3-F393-E0A9-E50E24DCCA9E'
@@ -634,7 +634,7 @@ class Lab:
         gc.collect()
         sk = socket.socket(ai[0], ai[1], ai[2])
         try:
-            sk.settimeout(15)
+            sk.settimeout(25)       # con segnale debole i pacchetti persi allungano molto il TLS
             sk.connect(ai[-1])
             if sicuro:
                 self._fasi('TLS')
@@ -643,24 +643,29 @@ class Lab:
                 ctx.verify_mode = ssl.CERT_NONE
                 sk = ctx.wrap_socket(sk, server_hostname=host)
             t_tls = time.ticks_diff(time.ticks_ms(), t0)
-            self._fasi('risposta del ponte')
-            chiave = binascii.b2a_base64(os.urandom(16)).strip().decode()
-            sk.write(('GET /api/ws?role=board&dev=%s&key=%s HTTP/1.1\r\nHost: %s\r\n'
-                      'Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n'
-                      'Sec-WebSocket-Version: 13\r\n\r\n' % (c['dev'], c['key'], host, chiave)).encode())
-            riga = sk.readline()
-            if not riga or b' 101' not in riga:
-                raise OSError('risposta ' + (riga or b'vuota').decode().strip())
-            while True:
-                h = sk.readline()
-                if not h or h == b'\r\n':
-                    break
             sk.setblocking(False)
         except BaseException:
             sk.close()
             raise
+        # da qui in poi asincrono: la scheda e il progetto continuano a funzionare mentre aspetto
         r = w = asyncio.StreamReader(sk)
         try:
+            self._fasi('risposta del ponte')
+            chiave = binascii.b2a_base64(os.urandom(16)).strip().decode()
+
+            async def saluto():
+                w.write(('GET /api/ws?role=board&dev=%s&key=%s HTTP/1.1\r\nHost: %s\r\n'
+                         'Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n'
+                         'Sec-WebSocket-Version: 13\r\n\r\n' % (c['dev'], c['key'], host, chiave)).encode())
+                await w.drain()
+                riga = await r.readline()
+                if not riga or b' 101' not in riga:
+                    raise OSError('risposta ' + (riga or b'vuota').decode().strip())
+                while True:
+                    h = await r.readline()
+                    if not h or h == b'\r\n':
+                        break
+            await asyncio.wait_for(saluto(), 40)
             self.net_q = []
             self.ws_ok = True
             self._sessione_ok = True
