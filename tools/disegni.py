@@ -425,6 +425,27 @@ def bb_std(ncol=16, x0=210):
     return bb(x0, 300, ncol)
 
 
+def bb_mini(x0, y0, ncol=8, s=0.7, sotto=True):
+    """Breadboard rimpicciolita (per i disegni affollati). foro() restituisce coordinate del disegno."""
+    c.saveState(); c.translate(x0, y0); c.scale(s, s)
+    f = bb(0, 0, ncol, sotto=sotto)
+    c.restoreState()
+    return lambda col, r: (x0 + f(col, r)[0] * s, y0 + f(col, r)[1] * s)
+
+
+def partitore_mini(foro, ingresso, nome_in, uscita, gnd, col_in=ORANGE):
+    """Partitore 1 kOhm / 2 kOhm sulla breadboard piccola: segnale in e6, 1 kOhm c6-c3, 2 kOhm a3 -> fila -,
+    da d3 all'ingresso della scheda. ingresso/uscita/gnd: liste di punti per i fili."""
+    resistenza(F(foro, 'c6'), F(foro, 'c3'), B1K)
+    text((F(foro, 'b4')[0] + F(foro, 'b5')[0]) / 2, F(foro, 'b4')[1] - 2, '1 kΩ', 6.5, 'SB', GREY, 'c')
+    resistenza(F(foro, 'a3'), F(foro, '-3'), B2K)
+    text(F(foro, 'a3')[0] - 7, (F(foro, 'a3')[1] + F(foro, '-3')[1]) / 2 - 2, '2 kΩ', 6.5, 'SB', GREY, 'r')
+    via(ingresso + [F(foro, 'e6')], col_in)
+    text(F(foro, 'e6')[0] + 8, F(foro, 'e6')[1] + 6, nome_in, 6.5, 'SB', col_in, 'l')
+    via([F(foro, 'd3')] + uscita, YEL)
+    via([F(foro, '-1')] + gnd, BLK)
+
+
 def gnd_bb(P, foro, row='19', col=1):
     filo(P['G', row], foro(col, '-b'), BLK, 'r', 'd', 30, 40)
 
@@ -554,8 +575,14 @@ def d_distance():
     h = hcsr04(330, 120)
     filo(h['Vcc'], P['V', '41'], RED, 'd', 'r', 30, 60)
     filo(h['Trig'], P['S', '41'], BLUEW, 'd', 'r', 40, 50)
-    wire_res(h['Echo'], foro(11, 'j'), ORANGE, (h['Echo'][0] + 10, 210), (foro(11, 'j')[0], 200), B1K)
+    # partitore: Echo in e14 -> 1 kOhm (c14-c11) -> colonna 11: 2 kOhm (b11 -> fila -) e filo da d11 al GPIO40
+    resistenza(F(foro, 'c14'), F(foro, 'c11'), B1K)
+    text(F(foro, 'c12')[0] + 8, F(foro, 'c12')[1] + 9, '1 kΩ', 7, 'SB', GREY, 'c')
     res_vert(foro, 11, 'i', '-b', B2K)
+    text(F(foro, 'b11')[0] - 10, F(foro, 'b11')[1] - 6, '2 kΩ', 7, 'SB', GREY, 'r')
+    e = F(foro, 'e14')
+    via([h['Echo'], (h['Echo'][0], 96), (478, 130), (506, 300), (470, e[1] + 30), e], ORANGE)
+    text(e[0] + 8, e[1] + 8, 'Echo', 7, 'SB', ORANGE, 'l')
     filo(foro(11, 'g'), P['S', '40'], YEL, 'l', 'r', 60, 90)
     filo(h['Gnd'], P['G', '40'], BLK, 'd', 'r', 50, 40)
     _buzzer(P, foro, 4)
@@ -855,10 +882,14 @@ def d_autocar():
     text(410, 429, 'HC-SR04 sul servo', 6.5, 'SB', GREY, 'c')
     hp = {'Vcc': (392, 395), 'Trig': (402, 395), 'Echo': (416, 395), 'Gnd': (428, 395)}
     filo(hp['Trig'], P['S', '41'], BLUEW, 'd', 'r', 40, 140, w=2.2)
-    wire_res(hp['Echo'], P['S', '40'], YEL, (hp['Echo'][0], 280), (P['S', '40'][0] + 150, P['S', '40'][1]), B1K)
+    fm = bb_mini(8, 320, 8)
+    text(F(fm, 'j4')[0] + 8, F(fm, 'j4')[1] + 22, 'breadboard piccola: partitore Echo', 7, 'SB', GREY, 'c')
+    e = hp['Echo']
+    partitore_mini(fm, [e, (e[0] + 6, 470), (200, 505), (150, 470), (F(fm, 'e6')[0] + 30, F(fm, 'e6')[1] + 10)], 'Echo',
+                   [(F(fm, 'd3')[0] - 14, 300), (200, 240), (P['S', '40'][0] + 30, P['S', '40'][1] + 10), P['S', '40']],
+                   [(F(fm, '-1')[0] - 6, 290), (170, 250), (P['G', '40'][0] + 20, P['G', '40'][1] + 14), P['G', '40']])
     filo(hp['Vcc'], m['+5V'], RED, 'd', 'd', 60, 40, w=2.2)
     filo(hp['Gnd'], P['G', '41'], BLK, 'd', 'r', 60, 170, w=2.2)
-    text(410, 135, 'ECHO: 1 kΩ verso GPIO40, poi 2 kΩ da GPIO40 a GND', 6.5, 'S', GREY, 'c')
 
 
 def tcrt(x, y, nome):
@@ -1229,6 +1260,39 @@ def montaggio(pid):
             ('Echo e GPIO40', 'HC-SR04 Echo → foro e11 (colonna della 1 kΩ). Dal foro e7 (colonna dove si toccano le due resistenze) un filo al piedino S del 40.'),
             ('Massa della breadboard', 'Dalla G della breakout un filo nero alla fila – della breadboard: così la 2 kΩ arriva a GND.'),
         ]
+    if pid == 'distance':
+        return [
+            ('Sensore: alimentazione e Trig', 'HC-SR04 Vcc → V del 41 · Trig → S del 41 · Gnd → G del 40.'),
+            ('Resistenza da 1 kΩ', 'Marrone-nero-nero-marrone: una gamba nel foro c14, l’altra nel foro c11.'),
+            ('Resistenza da 2 kΩ', 'Rosso-nero-nero-marrone: una gamba nel foro b11, l’altra nella fila – (colonna 11).'),
+            ('Echo e GPIO40', 'HC-SR04 Echo → foro e14 (colonna della 1 kΩ). Dal foro d11 (colonna dove si toccano le due resistenze) un filo al piedino S del 40.'),
+            ('Massa della breadboard', 'Dalla G del 20 un filo nero alla fila – della breadboard: così la 2 kΩ arriva a GND.'),
+            ('Buzzer', 'Buzzer passivo con le gambe nei fori c4 (+) e c6. Dal foro a4 un filo al piedino S del 14; dal foro a6 un filo nero alla fila –.'),
+        ]
+    if pid == 'autocar':
+        return [
+            ('Parti dalla macchinina', 'Motori, L298N e servo come nella «Macchinina telecomandata». Fissa una breadboard piccola sul telaio con il biadesivo.'),
+            ('Sensore: alimentazione e Trig', 'HC-SR04 Vcc → 5V del L298N · Trig → S del 41 · Gnd → G del 41.'),
+            ('Resistenza da 1 kΩ', 'Marrone-nero-nero-marrone: una gamba nel foro c6, l’altra nel foro c3.'),
+            ('Resistenza da 2 kΩ', 'Rosso-nero-nero-marrone: una gamba nel foro a3, l’altra nella fila – (colonna 3).'),
+            ('Echo e GPIO40', 'HC-SR04 Echo → foro e6 (colonna della 1 kΩ). Dal foro d3 (colonna dove si toccano le due resistenze) un filo al piedino S del 40.'),
+            ('Massa della breadboard', 'Dalla G del 40 un filo nero alla fila – della breadboard: così la 2 kΩ arriva a GND.'),
+        ]
+    if pid in ('fughe', 'cucina'):
+        return [
+            ('MQ-2: alimentazione', 'MQ-2 VCC → V del 3 · GND → G del 3. Il piedino DO resta libero.'),
+            ('Resistenza da 1 kΩ', 'Marrone-nero-nero-marrone: una gamba nel foro c6, l’altra nel foro c3.'),
+            ('Resistenza da 2 kΩ', 'Rosso-nero-nero-marrone: una gamba nel foro a3, l’altra nella fila – (colonna 3).'),
+            ('AO e GPIO3', 'MQ-2 AO → foro e6 (colonna della 1 kΩ). Dal foro d3 (colonna dove si toccano le due resistenze) un filo al piedino S del 3.'),
+            ('Massa della breadboard', 'Dalla G del 46 un filo nero alla fila – della breadboard: così la 2 kΩ arriva a GND.'),
+        ]
+    if pid == 'luci':
+        return [
+            ('Resistenza da 220 Ω', 'Rosso-rosso-nero-nero-marrone: una gamba nel foro c2, l’altra nel foro c6.'),
+            ('Dal GPIO21', 'Dal piedino S del 21 un filo verde al foro a2 (stessa colonna della resistenza).'),
+            ('Alla striscia', 'Dal foro e6 un filo verde al DIN della striscia (la freccia sulla striscia punta lontano da questo capo).'),
+            ('Alimentazione', 'Striscia 5V → + dell’alimentatore 5 V, striscia GND → – dell’alimentatore e anche al GND della breakout. Condensatore 1000 µF tra 5V e GND della striscia, con la striscia bianca (–) sul GND.'),
+        ]
     if pid == 'cibo_gatti':
         return [
             ('Prepara', 'Una breadboard accanto alla ESP32 DevKit, che resta fuori dalla breadboard. La scheda ULN2003 e l’HC-SR04 restano fuori: cavetti con la femmina sui loro piedini. Lavora con il cavo USB staccato.'),
@@ -1494,7 +1558,13 @@ def d_luci():
     al = alimentatore5v(330, 300)
     filo(al['+'], pin['5V'], RED, 'r', 'l', 40, 60)
     filo(al['-'], pin['GND'], BLK, 'r', 'l', 30, 50)
-    wire_res(P['S', '21'], pin['DIN'], GREEN, (P['S', '21'][0] + 80, P['S', '21'][1]), (pin['DIN'][0] - 60, pin['DIN'][1]), B220)
+    fm = bb_mini(40, 330, 8, sotto=False)
+    resistenza(F(fm, 'c2'), F(fm, 'c6'), B220)
+    text(F(fm, 'j1')[0] - 10, F(fm, 'j1')[1] + 22, 'breadboard: resistenza da 220 Ω sul DIN', 7, 'SB', GREY, 'l')
+    text(F(fm, 'b4')[0], F(fm, 'b4')[1] - 6, '220 Ω', 6.5, 'SB', GREY, 'c')
+    q = P['S', '21']
+    via([q, (q[0] + 30, q[1] + 10), (300, 150), (280, 290), (F(fm, 'a2')[0] + 20, 312), F(fm, 'a2')], GREEN)
+    via([F(fm, 'e6'), (F(fm, 'e6')[0] + 40, F(fm, 'e6')[1] + 20), (pin['DIN'][0] - 40, pin['DIN'][1]), pin['DIN']], GREEN)
     filo(P['G', '20'], al['-'], BLK, 'r', 'd', 50, 90)
     # condensatore tra 5V e GND
     cx, cy = sx - 18, sy + 50
@@ -1564,10 +1634,12 @@ def d_fughe():
     m = mq2(30, 360)
     filo(m['VCC'], P['V', '3'], RED, 'd', 'l', 60, 40)
     filo(m['GND'], P['G', '3'], BLK, 'd', 'l', 50, 30)
-    wire_res(m['AO'], P['S', '3'], YEL, (m['AO'][0], 300), (P['S', '3'][0] - 60, P['S', '3'][1]), B1K)
-    t3, g = P['T', '3'], P['GNDb'][0]
-    wire_res(t3, g, BLK, (t3[0] - 8, t3[1] - 50), (g[0] - 8, g[1] + 60), B2K)
-    text(150, 500, 'AO → 1 kΩ → GPIO3 · dal morsetto di GPIO3: 2 kΩ → GND', 6.5, 'S', GREY, 'c')
+    fm = bb_mini(250, 345, 8)
+    text(F(fm, 'j4')[0] + 8, F(fm, 'j4')[1] + 22, 'breadboard: partitore per AO (5 V → 3,3 V)', 7, 'SB', GREY, 'c')
+    a = m['AO']
+    partitore_mini(fm, [a, (a[0] + 30, 380), (190, 440), (F(fm, 'e6')[0] - 30, F(fm, 'e6')[1] + 10)], 'AO',
+                   [(F(fm, 'd3')[0] - 30, 330), (150, 250), (P['S', '3'][0] + 40, P['S', '3'][1] + 20), P['S', '3']],
+                   [(F(fm, '-1')[0] - 20, 320), (130, 260), (P['G', '46'][0] + 30, P['G', '46'][1] + 20), P['G', '46']])
     pp, pm = _buzzer_volante(P, 200, 340)
     filo(P['S', '14'], pp, VIOLA, 'r', 'd', 40, 60)
     filo(P['G', '14'], pm, BLK, 'r', 'd', 30, 70)
@@ -1624,9 +1696,12 @@ def d_cucina():
     q = mq2(15, 330)
     filo(q['VCC'], P['V', '3'], RED, 'd', 'l', 50, 40)
     filo(q['GND'], P['G', '3'], BLK, 'd', 'l', 40, 30)
-    wire_res(q['AO'], P['S', '3'], ORANGE, (q['AO'][0], 290), (P['S', '3'][0] - 50, P['S', '3'][1]), B1K)
-    t3, g = P['T', '3'], P['GNDb'][0]
-    wire_res(t3, g, BLK, (t3[0] - 8, t3[1] - 50), (g[0] - 8, g[1] + 60), B2K)
+    fm = bb_mini(10, 545, 8)
+    text(F(fm, 'j1')[0] - 10, F(fm, 'j1')[1] + 22, 'breadboard piccola: partitore per AO (5 V → 3,3 V)', 7, 'SB', GREY, 'l')
+    a = q['AO']
+    partitore_mini(fm, [a, (a[0] + 20, 500), (F(fm, 'e6')[0] + 60, F(fm, 'e6')[1] - 20)], 'AO',
+                   [(F(fm, 'd3')[0] - 10, 520), (120, 470), (P['S', '3'][0] + 40, P['S', '3'][1] + 20), P['S', '3']],
+                   [(F(fm, '-1')[0] - 8, 530), (5, 420), (P['G', '46'][0] + 20, P['G', '46'][1] + 20), P['G', '46']])
     pp, pm = _buzzer_volante(P, 120, 300)
     filo(P['S', '14'], pp, VIOLA, 'r', 'd', 40, 60)
     filo(P['G', '14'], pm, BLK, 'r', 'd', 30, 70)
@@ -1674,3 +1749,7 @@ def disegna(pid, top, bottom, x0=40, width=515):
     fn()
     c.restoreState()
     return True
+
+
+d_fughe.size = (515, 555)
+d_cucina.size = (515, 750)
