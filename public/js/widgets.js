@@ -271,6 +271,39 @@ export function buildPanel(panel, ctx) {
       case 'mappa':
         el = buildMappa(w, on, cleanups, h);
         break;
+      case 'orari': {
+        // elenco di orari con una quantita' (es. pasti: ora + grammi + acceso)
+        const lista = h('div', { class: 'orari' });
+        const stato = h('span', { class: 'hint' }, '');
+        const riga = (x = { o: '12:00', g: w.def || 50, on: true }) => {
+          const ora = h('input', { type: 'time', class: 'orari-ora', value: x.o, 'aria-label': 'Ora' });
+          const q = h('input', { type: 'number', min: w.min || 1, max: w.max || 999, step: w.step || 5, value: x.g, 'aria-label': w.unit || 'quantità' });
+          const att = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Attivo' });
+          att.checked = x.on !== false;
+          const r = h('div', { class: 'orari-riga' }, ora, h('label', { class: 'orari-q' }, q, ' ', w.unit || ''), att,
+            h('button', { class: 'btn ghost', title: 'Togli', onclick: () => { r.remove(); stato.textContent = 'modifiche da salvare'; } }, '✕'));
+          r.addEventListener('input', () => { stato.textContent = 'modifiche da salvare'; });
+          r._val = () => ({ o: ora.value, g: Number(q.value), on: att.checked });
+          return r;
+        };
+        on(w.key, (v) => {
+          if (!Array.isArray(v)) return;
+          lista.innerHTML = '';
+          v.forEach((x) => lista.append(riga(x)));
+          stato.textContent = v.length ? '' : 'nessun orario: aggiungine uno';
+        });
+        el = card(w, lista, h('div', { class: 'btn-row' },
+          h('button', { class: 'btn ghost', onclick: () => {
+            if (lista.children.length >= (w.maxRighe || 8)) return;
+            lista.append(riga()); stato.textContent = 'modifiche da salvare';
+          } }, '+ Aggiungi'),
+          h('button', { class: 'btn', onclick: () => {
+            const v = [...lista.children].map((r) => r._val()).filter((x) => x.o);
+            ctx.send(w.id, v, true); stato.textContent = 'salvato';
+          } }, 'Salva'), stato));
+        el.classList.add('w-testo');
+        break;
+      }
       default:
         el = card(w, '(widget sconosciuto: ' + w.type + ')');
     }

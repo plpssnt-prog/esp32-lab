@@ -1206,11 +1206,24 @@ def d_meteo_orologio():
 d_meteo_orologio.size = (740, 1190)
 
 PAGINE = {'meteo_orologio': [('Breadboard di destra: il display a 4 cifre', 'meteo_orologio_dx'),
-                             ('Lato sinistro: LCD e potenziometro', 'meteo_orologio_sx')]}
+                             ('Lato sinistro: LCD e potenziometro', 'meteo_orologio_sx')],
+          'cibo_gatti': [('Costruzione: il dosatore a ruota', 'cibo_gatti_meccanica'),
+                         ('Collegamenti foro per foro', 'cibo_gatti_fili')]}
+PAGINE_NOTA = {'cibo_gatti': 'Nelle 2 pagine seguenti, a tutta pagina: come costruire il dosatore e i collegamenti. Nel «Passo passo» trovi la costruzione e gli stessi fili foro per foro.'}
 
 
 def montaggio(pid):
     """Passi foro per foro, dagli stessi dati del disegno."""
+    if pid == 'cibo_gatti':
+        return [
+            ('Prepara', 'Una breadboard accanto alla ESP32 DevKit, che resta fuori dalla breadboard. La scheda ULN2003 e l’HC-SR04 restano fuori: cavetti con la femmina sui loro piedini. Lavora con il cavo USB staccato.'),
+            ('Il partitore per l’Echo', 'Resistenza da 1 kΩ (marrone-nero-nero-marrone) da h4 a h8. Resistenza da 2 kΩ (rosso-nero-nero-marrone) da j8 alla fila – (colonna 8).'),
+            ('Alimentazione della breadboard', '5V della scheda (in basso a sinistra) → fila + colonna 19 · GND della scheda (lato sinistro) → fila – colonna 20.'),
+            ('Motore', 'Infila il connettore bianco del 28BYJ-48 nella presa della ULN2003 (entra in un verso solo). ULN2003 + → fila + colonna 3 · ULN2003 – → fila – colonna 6.'),
+            ('Comandi del motore', 'Cavetti femmina-femmina: ' + ' · '.join('%s → GPIO%s' % (n, g) for n, g, _ in CG_ULN) + '. Sono tutti sul lato sinistro della scheda.'),
+            ('Sensore di livello', 'HC-SR04 Vcc → fila + colonna 16 · Gnd → fila – colonna 17 · Trig → GPIO32 (femmina-femmina) · Echo → foro i4.'),
+            ('Il filo del partitore', 'Da g8 (tra le due resistenze) → GPIO33. Così l’Echo arriva alla scheda a 3,3 V invece di 5 V.'),
+        ]
     if pid != 'meteo_orologio':
         return None
     seg = lambda filt: ' · '.join('%s → GPIO%s (%s)' % (h, g, cosa) for h, g, _, cosa in MO_SEG if filt(h, g))
@@ -1231,6 +1244,211 @@ def montaggio(pid):
     ]
 
 
+
+
+
+# ------------------------------------------------------------------ distributore di crocchette (ESP32 DevKit)
+CG_ULN = [('IN1', '25', '#2563eb'), ('IN2', '26', '#16a34a'), ('IN3', '27', '#7c3aed'), ('IN4', '14', '#0891b2')]
+
+
+@disegno
+def d_cibo_gatti_fili():
+    """Collegamenti: DevKit a destra, breadboard con il partitore, ULN2003 + motore e HC-SR04 fuori."""
+    usati = {g: col for _, g, col in CG_ULN}
+    usati.update({'32': '#ca8a04', '33': '#ea580c', '5V': '#dc2626', 'GND': '#94a3b8'})
+    pos = devkit(612, 40, usati)
+    fb = bb(40, 60, 20, sopra=True, sotto=False)
+    foro = lambda n: fb(int(n[1:]), n[0] + 's') if n[0] in '+-' else F(fb, n)   # file + e – in alto
+    text(222, 40, 'Breadboard: il partitore per l’Echo e le file + e – che danno 5 V a motore e sensore', 8, 'SB', GREY, 'c')
+    resistenza(foro('h4'), foro('h8'), B1K)
+    text(foro('h6')[0], foro('h6')[1] - 16, '1 kΩ', 7, 'SB', GREY, 'c')
+    resistenza(foro('j8'), foro('-8'), B2K)
+    text(foro('j8')[0] + 22, foro('j8')[1] + 14, '2 kΩ', 7, 'SB', GREY, 'l')
+    # ULN2003 e motore
+    m = modulo(50, 400, 150, 90, 'ULN2003', ['IN1', 'IN2', 'IN3', 'IN4', '+', '–'], '#15803d', step=16)
+    for i in range(4):
+        c.setFillColor(HexColor('#ef4444')); c.circle(78 + i * 12, 470, 3, stroke=0, fill=1)
+    c.setFillColor(HexColor('#f5f5f4')); c.rect(150, 455, 40, 18, stroke=0, fill=1)
+    c.setStrokeColor(HexColor('#9ca3af')); c.setLineWidth(5); c.line(170, 473, 170, 520); c.line(170, 520, 240, 548)
+    c.setFillColor(HexColor('#c0c4cc')); c.circle(285, 548, 34, stroke=0, fill=1)
+    c.setFillColor(HexColor('#a8adb5')); c.rect(240, 541, 16, 14, stroke=0, fill=1)
+    c.setFillColor(HexColor('#6b7280')); c.circle(285, 556, 6, stroke=0, fill=1)
+    text(285, 528, '28BYJ-48', 7, 'SB', HexColor('#374151'), 'c')
+    text(345, 552, 'motore: va nel dosatore', 7, 'S', GREY, 'l')
+    for nome, g, col in CG_ULN:
+        k = int(nome[-1]) - 1
+        p0, q = m[nome], pos[(0, g)]
+        yy = 382 - k * 9
+        via([p0, (p0[0], yy + 3), (p0[0] + 30, yy), (540, yy), (585, q[1] + 6), q], HexColor(col))
+    via([m['+'], (m['+'][0], 352), foro('+3')], ROSSO)
+    via([m['–'], (m['–'][0], 346), (foro('-6')[0] + 12, 318), foro('-6')], NERO)
+    # HC-SR04 (va sul coperchio del serbatoio)
+    hp = hcsr04(420, 470)
+    text(495, 540, 'sul coperchio del serbatoio, rivolto in giù', 6.5, 'S', GREY, 'c')
+    via([hp['Trig'], (hp['Trig'][0], 420), (560, 300), (600, pos[(0, '32')][1] + 4), pos[(0, '32')]], HexColor('#ca8a04'))
+    via([hp['Echo'], (hp['Echo'][0], 425), (330, 405), (foro('i4')[0], 345), foro('i4')], HexColor('#db2777'))
+    via([hp['Vcc'], (hp['Vcc'][0], 420), (345, 372), foro('+16')], ROSSO)
+    via([hp['Gnd'], (hp['Gnd'][0], 414), (370, 360), foro('-17')], NERO)
+    # partitore -> GPIO33
+    q = pos[(0, '33')]
+    via([foro('g8'), (foro('g8')[0] + 20, 200), (420, 200), (590, q[1] - 4), q], HexColor('#ea580c'))
+    # alimentazione della breadboard
+    p5, pg = pos[(0, '5V')], pos[(0, 'GND')]
+    via([p5, (575, 72), (440, 120), (395, 300), foro('+19')], ROSSO)
+    via([pg, (570, 150), (450, 230), (392, 312), foro('-20')], NERO)
+    text(370, 20, 'Fili rossi alla fila +, neri alla fila –. Echo in i4 → resistenza 1 kΩ (h4–h8) → 2 kΩ (j8 → fila –); da g8 il filo per il GPIO33.', 7.2, 'S', GREY, 'c')
+
+
+d_cibo_gatti_fili.size = (740, 610)
+
+
+def _freccia(x0, y0, x1, y1, col, w=1.4):
+    c.setStrokeColor(col); c.setLineWidth(w); c.line(x0, y0, x1, y1)
+    a = math.atan2(y1 - y0, x1 - x0)
+    c.setFillColor(col)
+    pa = c.beginPath(); pa.moveTo(x1, y1)
+    pa.lineTo(x1 - 8 * math.cos(a - 0.4), y1 - 8 * math.sin(a - 0.4))
+    pa.lineTo(x1 - 8 * math.cos(a + 0.4), y1 - 8 * math.sin(a + 0.4)); pa.close()
+    c.drawPath(pa, stroke=0, fill=1)
+
+
+def _nota(x, y, tx, ty, s, anchor='l'):
+    c.setStrokeColor(HexColor('#94a3b8')); c.setLineWidth(0.8); c.line(x, y, tx, ty)
+    c.setFillColor(HexColor('#94a3b8')); c.circle(x, y, 2, stroke=0, fill=1)
+    for i, riga in enumerate(s.split('\n')):
+        text(tx + (3 if anchor == 'l' else -3), ty - 3 - i * 9, riga, 7, 'S', HexColor('#334155'), anchor)
+
+
+def _crocchette(x0, y0, x1, y1, n, seme=1):
+    r = seme * 9973
+    for i in range(n):
+        r = (r * 1103515245 + 12345) & 0x7fffffff
+        x = x0 + (r % 1000) / 1000 * (x1 - x0)
+        r = (r * 1103515245 + 12345) & 0x7fffffff
+        y = y0 + (r % 1000) / 1000 * (y1 - y0)
+        c.setFillColor(HexColor('#a16207' if i % 3 else '#854d0e')); c.circle(x, y, 3.2, stroke=0, fill=1)
+
+
+@disegno
+def d_cibo_gatti_meccanica():
+    """Costruzione: sezione del dosatore (a sinistra) e ruota smontata con il motore (a destra)."""
+    LEGNO, PLAST, TRASP = HexColor('#b45309'), HexColor('#64748b'), HexColor('#e0f2fe')
+    text(200, 590, 'Di fianco, tagliato a metà', 10, 'SB', black, 'c')
+    # cassetta di supporto
+    c.setFillColor(HexColor('#fde68a')); c.setStrokeColor(LEGNO); c.setLineWidth(2)
+    c.rect(60, 40, 250, 190, stroke=1, fill=1)
+    c.setFillColor(white); c.rect(80, 40, 210, 150, stroke=0, fill=1)
+    text(90, 50, 'cassetta o scatola robusta (supporto)', 7, 'SB', LEGNO, 'l')
+    # scivolo e ciotola
+    c.setFillColor(HexColor('#cbd5e1'))
+    pa = c.beginPath(); pa.moveTo(178, 230); pa.lineTo(200, 230); pa.lineTo(372, 92); pa.lineTo(354, 84); pa.close()
+    c.drawPath(pa, stroke=0, fill=1)
+    c.setFillColor(HexColor('#94a3b8'))
+    pa = c.beginPath(); pa.moveTo(330, 40); pa.lineTo(440, 40); pa.lineTo(450, 82); pa.lineTo(320, 82); pa.close()
+    c.drawPath(pa, stroke=0, fill=1)
+    _crocchette(335, 70, 435, 82, 26, 3)
+    _crocchette(262, 150, 292, 172, 4, 5)
+    text(385, 28, 'ciotola (anche quella del distributore che hai già)', 7, 'S', GREY, 'c')
+    # dosatore: barattolo coricato visto dal fondo, ruota a 6 pale
+    cx, cy, R = 189, 300, 64
+    c.setFillColor(HexColor('#f1f5f9')); c.setStrokeColor(PLAST); c.setLineWidth(3)
+    c.circle(cx, cy, R, stroke=0, fill=1)
+    # parete con i due fori (in alto e in basso, larghi 40 gradi)
+    pa = c.beginPath()
+    pa.arc(cx - R, cy - R, cx + R, cy + R, 110, 140)
+    c.drawPath(pa, stroke=1, fill=0)
+    pa = c.beginPath()
+    pa.arc(cx - R, cy - R, cx + R, cy + R, -70, 140)
+    c.drawPath(pa, stroke=1, fill=0)
+    ang0 = 15
+    for k in range(6):
+        a = math.radians(ang0 + k * 60)
+        x1, y1 = cx + (R - 8) * math.cos(a), cy + (R - 8) * math.sin(a)
+        c.setStrokeColor(HexColor('#334155')); c.setLineWidth(3); c.line(cx, cy, x1, y1)
+        c.setStrokeColor(HexColor('#f472b6')); c.setLineWidth(4.5)
+        c.line(x1, y1, cx + (R - 2) * math.cos(a), cy + (R - 2) * math.sin(a))
+    c.setFillColor(LEGNO); c.circle(cx, cy, 6, stroke=0, fill=1)
+    for k in range(6):
+        a = math.radians(ang0 + 30 + k * 60)
+        if k in (0, 1, 5):
+            _crocchette(cx + 22 * math.cos(a) - 9, cy + 22 * math.sin(a) - 9, cx + 34 * math.cos(a) + 9, cy + 34 * math.sin(a) + 9, 6, k + 7)
+    pa = c.beginPath(); pa.arc(cx - 40, cy - 40, cx + 40, cy + 40, 200, -60)
+    c.setStrokeColor(HexColor('#2563eb')); c.setLineWidth(1.6); c.drawPath(pa, stroke=1, fill=0)
+    _freccia(cx + 40 * math.cos(math.radians(140)), cy + 40 * math.sin(math.radians(140)),
+             cx + 40 * math.cos(math.radians(140)) + 4, cy + 40 * math.sin(math.radians(140)) + 6, HexColor('#2563eb'))
+    # serbatoio: bottiglia da 5 L capovolta, collo tagliato largo dentro il foro in alto
+    c.setFillColor(TRASP); c.setStrokeColor(PLAST); c.setLineWidth(2)
+    pa = c.beginPath()
+    pa.moveTo(cx - 16, cy + R - 2); pa.lineTo(cx - 16, cy + R + 22); pa.lineTo(cx - 70, cy + R + 80)
+    pa.lineTo(cx - 70, 560); pa.lineTo(cx + 70, 560); pa.lineTo(cx + 70, cy + R + 80)
+    pa.lineTo(cx + 16, cy + R + 22); pa.lineTo(cx + 16, cy + R - 2)
+    c.drawPath(pa, stroke=1, fill=1)
+    _crocchette(cx - 62, cy + R + 84, cx + 62, 470, 120, 11)
+    _crocchette(cx - 12, cy + R + 4, cx + 12, cy + R + 60, 10, 13)
+    c.setFillColor(HexColor('#cbd5e1')); c.rect(cx - 76, 560, 152, 10, stroke=0, fill=1)
+    c.setFillColor(HexColor('#1f4fa8')); c.rect(cx - 26, 548, 52, 12, stroke=0, fill=1)
+    c.setDash(3, 3); c.setStrokeColor(HexColor('#1f4fa8')); c.setLineWidth(1)
+    c.line(cx - 14, 548, cx - 30, 480); c.line(cx + 14, 548, cx + 30, 480); c.setDash()
+    _nota(cx + 62, 520, 300, 540, 'bottiglia da 5 L capovolta\n(serbatoio, fondo tagliato:\nsi riempie da sopra)')
+    _nota(cx + 20, 554, 300, 572, 'HC-SR04 incollato sotto il coperchio')
+    _nota(cx + 16, cy + R + 14, 300, 410, 'collo tagliato largo (5–6 cm)\nincollato nel foro in alto')
+    _nota(cx + 50, cy + 40, 300, 352, 'barattolo coricato (Ø 9–12 cm)')
+    _nota(cx + (R - 4) * math.cos(math.radians(15)), cy + (R - 4) * math.sin(math.radians(15)), 300, 318, 'punte delle pale in gomma\ncrepla: sfiorano la parete')
+    _nota(cx, cy - 4, 300, 284, 'asse: tondino di legno Ø 8–10 mm')
+    _nota(cx + 18, cy - R + 2, 300, 250, 'foro in basso: 4 cm nel verso di\nrotazione, 6 cm lungo il barattolo')
+    _nota(290, 148, 330, 180, 'scivolo: mezza bottiglia o tubo')
+    text(cx - 30, cy + 30, 'gira', 7, 'SB', HexColor('#2563eb'), 'r')
+    # destra: la ruota smontata con il motore
+    X0 = 440
+    text(590, 590, 'La ruota vista di lato, con il motore', 10, 'SB', black, 'c')
+    yc = 430
+    # coperchio del barattolo con il motore fuori
+    c.setFillColor(HexColor('#cbd5e1')); c.rect(X0 + 40, yc - 70, 10, 140, stroke=0, fill=1)
+    c.setFillColor(HexColor('#c0c4cc')); c.roundRect(X0 - 8, yc - 30, 48, 60, 6, stroke=0, fill=1)
+    c.setFillColor(HexColor('#9ca3af')); c.rect(X0 + 34, yc - 46, 6, 92, stroke=0, fill=1)
+    for dy in (-38, 38):
+        c.setFillColor(HexColor('#475569')); c.circle(X0 + 45, yc + dy, 3.4, stroke=0, fill=1)
+    text(X0 + 16, yc - 2, '28BYJ', 6.5, 'SB', HexColor('#374151'), 'c')
+    c.setStrokeColor(HexColor('#94a3b8')); c.setLineWidth(4); c.line(X0 + 50, yc, X0 + 66, yc)
+    # asse e pale
+    c.setStrokeColor(LEGNO); c.setLineWidth(9); c.line(X0 + 62, yc, X0 + 252, yc)
+    c.setFillColor(HexColor('#e2e8f0')); c.setStrokeColor(HexColor('#334155')); c.setLineWidth(1.5)
+    c.rect(X0 + 76, yc - 56, 160, 112, stroke=1, fill=1)
+    c.setStrokeColor(HexColor('#334155')); c.setLineWidth(1)
+    for dy in (-28, 0, 28):
+        c.line(X0 + 76, yc + dy, X0 + 236, yc + dy)
+    c.setFillColor(HexColor('#f472b6')); c.rect(X0 + 76, yc + 56, 160, 6, stroke=0, fill=1); c.rect(X0 + 76, yc - 62, 160, 6, stroke=0, fill=1)
+    c.setStrokeColor(LEGNO); c.setLineWidth(9); c.line(X0 + 236, yc, X0 + 252, yc)
+    c.setFillColor(HexColor('#dc2626')); c.roundRect(X0 + 252, yc - 14, 12, 28, 2, stroke=0, fill=1)
+    c.setFillColor(HexColor('#cbd5e1')); c.rect(X0 + 264, yc - 70, 8, 140, stroke=0, fill=1)
+    c.setDash(4, 3); c.setStrokeColor(PLAST); c.setLineWidth(1.2)
+    c.rect(X0 + 50, yc - 70, 214, 140, stroke=1, fill=0); c.setDash()
+    _nota(X0 + 16, yc - 30, X0 - 10, yc - 100, 'motore fuori dal coperchio,\n2 viti M4 nelle «orecchie»', 'l')
+    _nota(X0 + 58, yc + 2, X0 + 30, yc + 110, 'albero del motore infilato in un foro\nda 5 mm nel tondino + colla a caldo', 'l')
+    _nota(X0 + 150, yc + 62, X0 + 150, yc + 130, '6 pale di plastica rigida, larghe quanto\nil barattolo meno 3–4 mm, punte in gomma crepla', 'l')
+    _nota(X0 + 258, yc + 10, X0 + 200, yc - 120, 'tappo di bottiglia incollato\nsul fondo: fa da cuscinetto', 'l')
+    # consigli in fondo
+    righe = ['Come funziona: la ruota gira solo all’ora del pasto. Ogni sesto di giro', 'uno scomparto pieno passa dal foro in alto a quello in basso.',
+             'I due fori sono opposti e larghi al massimo 4 cm (meno di', 'uno scomparto): da fermo il cibo non scende mai.',
+             'Il coperchio con il motore e la ruota si sfila tutto insieme:', 'il barattolo si pulisce e si asciuga facilmente.',
+             'Gatti curiosi: fissa la cassetta al muro o metti un peso', 'dentro; fili ed elettronica in una scatolina chiusa.']
+    c.setFillColor(HexColor('#f8fafc')); c.setStrokeColor(HexColor('#cbd5e1')); c.setLineWidth(1)
+    c.roundRect(X0 + 12, 40, 284, 160, 8, stroke=1, fill=1)
+    for i, r in enumerate(righe):
+        text(X0 + 22, 182 - i * 18, r, 7.1, 'SB' if i % 2 == 0 else 'S', HexColor('#1e293b'))
+
+
+d_cibo_gatti_meccanica.size = (740, 610)
+
+
+@disegno
+def d_cibo_gatti():
+    """Immagine della PWA: costruzione sopra, collegamenti sotto."""
+    c.saveState(); c.translate(0, 600); d_cibo_gatti_meccanica(); c.restoreState()
+    d_cibo_gatti_fili()
+
+
+d_cibo_gatti.size = (740, 1210)
 
 
 def alimentatore5v(x, y):

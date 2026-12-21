@@ -553,7 +553,8 @@ def guida(p, D, tot, code):
     livello = f'Livello {p["level"]} · {lv}' + (' · Wi-Fi' if p.get('wifi') else '') + (' · fotocamera' if p.get('cam') else '')
     if p['id'] in getattr(disegni, 'PAGINE', {}):
         parti = disegni.PAGINE[p['id']]
-        riquadro(40, y - 6, W - 80, [f'I disegni dei collegamenti sono nelle {len(parti)} pagine seguenti, uno per breadboard, a tutta pagina. Nel «Passo passo» trovi gli stessi fili foro per foro.'], titolo='Disegni')
+        nota = getattr(disegni, 'PAGINE_NOTA', {}).get(p['id']) or f'I disegni dei collegamenti sono nelle {len(parti)} pagine seguenti, uno per breadboard, a tutta pagina. Nel «Passo passo» trovi gli stessi fili foro per foro.'
+        riquadro(40, y - 6, W - 80, [nota], titolo='Disegni')
         text(40, 36, livello, 8, 'S', GREY)
         if extra:
             riquadro(40, bottom - 12, W - 80, [extra], titolo='Perché iniziare da qui')
@@ -583,6 +584,9 @@ def guida(p, D, tot, code):
     prima = g.get('prima', []) + p['notes']
     if prima:
         f.nota(prima, 'Prima di iniziare', WARN_BG, WARN_FG)
+    if g.get('costruzione'):
+        f.sez('Costruzione')
+        f.passi(g['costruzione'])
     f.sez('Passo passo')
     f.passi(passi_collegamento(p) + passi_carica(p) + g.get('uso', []))
     if g.get('vedi'):

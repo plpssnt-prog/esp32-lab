@@ -1,6 +1,6 @@
 # ESP32 Lab
 
-PWA (tema chiaro, in italiano) con **43 progetti MicroPython** per ESP32-S3, dal LED che lampeggia alla macchinina con telecamera, alla domotica (clima, antifurto, luci, telecomando IR, fughe di acqua e gas, cucina sicura con orologio, gas, fornello e telecamera, anche a batteria) all’irrigazione del terrazzo a energia solare, al sensore di movimento e presenza che usa solo il Wi-Fi del router (CSI), all’orologio con meteo da Internet, al riconoscimento con l’AI di cosa vede la fotocamera e allo scanner 3D di stanze e oggetti. Dal telefono scegli il progetto, vedi componenti e collegamenti, carichi il codice sulla scheda (Bluetooth o USB) e lo comandi dal pannello di controllo.
+PWA (tema chiaro, in italiano) con **44 progetti MicroPython** per ESP32-S3, dal LED che lampeggia alla macchinina con telecamera, alla domotica (clima, antifurto, luci, telecomando IR, fughe di acqua e gas, cucina sicura con orologio, gas, fornello e telecamera, anche a batteria) all’irrigazione del terrazzo a energia solare, al sensore di movimento e presenza che usa solo il Wi-Fi del router (CSI), all’orologio con meteo da Internet, al riconoscimento con l’AI di cosa vede la fotocamera, al distributore di crocchette a orario e allo scanner 3D di stanze e oggetti. Dal telefono scegli il progetto, vedi componenti e collegamenti, carichi il codice sulla scheda (Bluetooth o USB) e lo comandi dal pannello di controllo.
 
 Scheda di riferimento: **Freenove ESP32-S3 WROOM CAM** (N8R8, fotocamera OV2640/OV3660), con i componenti del kit Elegoo UNO R3 Super Starter più alcuni componenti consigliati.
 
@@ -95,6 +95,10 @@ Progetto `x_meteo_orologio.py` (livello 7, `board: 'devkit'`: ESP32 classica Dev
 ## Cosa vede la fotocamera (AI)
 
 Progetto `x_visione_ai.py` (livello 7, Freenove, nessun filo). La scheda scatta in VGA, manda il JPEG al ponte (`lab.foto`) e subito dopo la riga `{"t":"vedi"}` (stessa coda, quindi arriva dopo la foto). Il Durable Object `Relay` (`visione()` in `src/index.js`) passa l’ultima foto a un modello Workers AI con la vista (`@cf/meta/llama-4-scout-17b-16e-instruct`, poi `@cf/thinkingmachines/inkling-2-small`), chiede un JSON `{persone, animali[{tipo,quanti}], scena, descrizione}` (la descrizione è di 4–6 frasi: ambiente, oggetti con colori e posizione, persone e animali, luce, cose insolite) e lo rimanda alla scheda come comando `visione`. Limiti: una richiesta ogni 3 s e 3000 al giorno. In automatico la scheda manda la foto solo se la grandezza del JPEG cambia più del 4% (o ogni 5 minuti).
+
+## Distributore di crocchette
+
+Progetto `x_cibo_gatti.py` (livello 7, `board: 'devkit'`). Ruota a 6 scomparti in un barattolo coricato, mossa dal 28BYJ-48 (ULN2003 su GPIO25/26/27/14): un sesto di giro = uno scomparto, con una piccola scossa avanti-indietro contro i blocchi. Serbatoio: bottiglia da 5 L capovolta; livello con HC-SR04 sul coperchio (Trig GPIO32, Echo GPIO33 tramite partitore 1k/2k), tarato vuoto/pieno. Orari e dosi in grammi nel widget `orari` (`widgets.js`: righe ora + quantità + interruttore, salvate con un solo comando), taratura in grammi per giro. Ora da NTP con l’ora legale italiana; un pasto non dato (scheda spenta o motore occupato) viene recuperato entro 30 minuti, gli orari salvati dopo l’ora del pasto valgono da domani. Avvisi con `lab.notifica` a ogni pasto e sotto il 20 %. La guida PDF ha due pagine di disegni (costruzione e collegamenti) e la sezione «Costruzione» (`costruzione` in `guide_data.py`).
 
 ## Sensore Wi-Fi (CSI)
 
