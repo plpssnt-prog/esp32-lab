@@ -308,9 +308,13 @@ export const PROJECTS = [
     wiring: [
       ['Servo arancione', 'GPIO42', '#ca8a04'], V5('Servo rosso'), GND('Servo marrone'),
       V5('HC-SR04 VCC'), GND('HC-SR04 GND'), ['HC-SR04 TRIG', 'GPIO41', '#2563eb'],
-      ['HC-SR04 ECHO → 1 kΩ', 'GPIO40', '#ca8a04'], ['GPIO40 → 2 kΩ', 'GND', '#111827'],
+      ['HC-SR04 ECHO', 'foro e11 della breadboard', '#ea580c'],
+      ['Resistenza 1 kΩ (marrone-nero-nero-marrone)', 'dal foro c11 al foro c7', '#6b7280'],
+      ['Resistenza 2 kΩ (rosso-nero-nero-marrone)', 'dal foro a7 alla fila − (colonna 7)', '#6b7280'],
+      ['Foro e7 (tra le due resistenze)', 'GPIO40', '#ca8a04'], ['Fila − della breadboard', 'GND', '#111827'],
     ],
-    notes: ['Fissa il sensore sulla squadretta del servo con nastro biadesivo o un elastico.', 'Prima fai «Sensore di parcheggio» e «Servomotore».'],
+    notes: ['Fissa il sensore sulla squadretta del servo con nastro biadesivo o un elastico.', 'Prima fai «Sensore di parcheggio» e «Servomotore».',
+      'Le due resistenze fanno un partitore: l’Echo del sensore esce a 5 V, troppo per l’ESP32; dopo il partitore arriva a 3,3 V. L’Echo entra in e11, la 1 kΩ va da c11 a c7, la 2 kΩ da a7 alla fila −, e da e7 parte il filo per il GPIO40 (stessa colonna 7 = stesso collegamento).'],
     panel: [
       { type: 'radar', key: 'radar', label: 'Radar', max: 100 },
       { type: 'toggle', id: 'attivo', label: 'Scansione', value: true },

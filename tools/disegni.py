@@ -637,9 +637,15 @@ def d_radar():
     h = hcsr04(330, 150)
     filo(h['Vcc'], P['V', '41'], RED, 'd', 'r', 20, 50)
     filo(h['Trig'], P['S', '41'], BLUEW, 'd', 'r', 26, 60)
-    wire_res(h['Echo'], foro(7, 'j'), ORANGE, (h['Echo'][0], 230), (foro(7, 'j')[0], 210), B1K)
-    res_vert(foro, 7, 'i', '-b', B2K)
-    filo(foro(7, 'g'), P['S', '40'], YEL, 'l', 'r', 70, 100)
+    # partitore sulla breadboard: Echo in e11 -> 1 kOhm (c11-c7) -> 2 kOhm (a7 -> fila -); da e7 al GPIO40
+    resistenza(F(foro, 'c7'), F(foro, 'c11'), B1K)
+    text(F(foro, 'c9')[0], F(foro, 'c9')[1] + 10, '1 kΩ', 7, 'SB', GREY, 'c')
+    resistenza(F(foro, 'a7'), F(foro, '-7'), B2K)
+    text(F(foro, 'a7')[0] - 10, F(foro, 'a7')[1] - 14, '2 kΩ', 7, 'SB', GREY, 'r')
+    e = F(foro, 'e11')
+    via([h['Echo'], (h['Echo'][0], 126), (480, 170), (496, 300), (484, e[1] + 22), e], ORANGE)
+    text(e[0] + 8, e[1] + 10, 'Echo', 7, 'SB', ORANGE, 'l')
+    filo(F(foro, 'e7'), P['S', '40'], YEL, 'l', 'r', 70, 100)
     filo(h['Gnd'], P['G', '40'], BLK, 'd', 'r', 30, 50)
     filo(P['G', '20'], foro(2, '-b'), BLK, 'r', 'd', 40, 40)
     text(420, 230, 'sensore fissato sopra il servo', 7, 'S', GREY, 'c')
@@ -1214,6 +1220,15 @@ PAGINE_NOTA = {'cibo_gatti': 'Nelle 2 pagine seguenti, a tutta pagina: come cost
 
 def montaggio(pid):
     """Passi foro per foro, dagli stessi dati del disegno."""
+    if pid == 'radar':
+        return [
+            ('Servo', 'Spinotto del servo sui piedini 42 della breakout: arancione su S, rosso su V, marrone su G.'),
+            ('Sensore: alimentazione e Trig', 'HC-SR04 Vcc → V del 41 · Trig → S del 41 · Gnd → G del 40.'),
+            ('Resistenza da 1 kΩ', 'Marrone-nero-nero-marrone: una gamba nel foro c11, l’altra nel foro c7.'),
+            ('Resistenza da 2 kΩ', 'Rosso-nero-nero-marrone: una gamba nel foro a7, l’altra nella fila – (colonna 7).'),
+            ('Echo e GPIO40', 'HC-SR04 Echo → foro e11 (colonna della 1 kΩ). Dal foro e7 (colonna dove si toccano le due resistenze) un filo al piedino S del 40.'),
+            ('Massa della breadboard', 'Dalla G della breakout un filo nero alla fila – della breadboard: così la 2 kΩ arriva a GND.'),
+        ]
     if pid == 'cibo_gatti':
         return [
             ('Prepara', 'Una breadboard accanto alla ESP32 DevKit, che resta fuori dalla breadboard. La scheda ULN2003 e l’HC-SR04 restano fuori: cavetti con la femmina sui loro piedini. Lavora con il cavo USB staccato.'),
