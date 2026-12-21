@@ -662,8 +662,11 @@ def d_radar():
         wire(a, b, col, (a[0] + 50 + k * 6, a[1] - 20), (b[0] - 60, b[1]), w=2.4)
     foro = bb(270, 310, 12)
     h = hcsr04(330, 150)
-    filo(h['Vcc'], P['V', '41'], RED, 'd', 'r', 20, 50)
-    filo(h['Trig'], P['S', '41'], BLUEW, 'd', 'r', 26, 60)
+    # cavetti maschio-femmina dal sensore: Vcc e Gnd alle file + e - della breadboard, Trig al morsetto 41
+    via([h['Vcc'], (h['Vcc'][0], 120), (F(foro, '+12')[0] + 14, 250), F(foro, '+12')], RED)
+    via([h['Gnd'], (h['Gnd'][0], 118), (F(foro, '-12')[0] + 22, 262), F(foro, '-12')], BLK)
+    t41 = P['T', '41']
+    via([h['Trig'], (h['Trig'][0], 112), (t41[0] + 40, t41[1] + 30), (t41[0] + 14, t41[1]), t41], BLUEW)
     # partitore sulla breadboard: Echo in e11 -> 1 kOhm (c11-c7) -> 2 kOhm (a7 -> fila -); da e7 al GPIO40
     resistenza(F(foro, 'c7'), F(foro, 'c11'), B1K)
     text(F(foro, 'c9')[0], F(foro, 'c9')[1] + 10, '1 kΩ', 7, 'SB', GREY, 'c')
@@ -672,9 +675,12 @@ def d_radar():
     e = F(foro, 'e11')
     via([h['Echo'], (h['Echo'][0], 126), (480, 170), (496, 300), (484, e[1] + 22), e], ORANGE)
     text(e[0] + 8, e[1] + 10, 'Echo', 7, 'SB', ORANGE, 'l')
-    filo(F(foro, 'e7'), P['S', '40'], YEL, 'l', 'r', 70, 100)
-    filo(h['Gnd'], P['G', '40'], BLK, 'd', 'r', 30, 50)
-    filo(P['G', '20'], foro(2, '-b'), BLK, 'r', 'd', 40, 40)
+    t40, tg, t5 = P['T', '40'], P['T', 'GND'], P['T', '5V']
+    via([F(foro, 'e7'), (F(foro, 'e7')[0] - 30, F(foro, 'e7')[1] + 10), (t40[0] + 50, t40[1] + 20), (t40[0] + 14, t40[1]), t40], YEL)
+    via([F(foro, '-2'), (F(foro, '-2')[0] - 10, 285), (tg[0] + 40, tg[1] + 10), (tg[0] + 12, tg[1]), tg], BLK)
+    via([F(foro, '+1'), (F(foro, '+1')[0] - 20, 290), (140, 268), (20, 255), (2, 120), (4, t5[1] + 12), t5], RED)
+    text(395, 255, 'dal sensore: cavetti maschio-femmina', 6.5, 'S', GREY, 'c')
+    text(395, 245, 'verso i morsetti verdi: maschio-maschio', 6.5, 'S', GREY, 'c')
     text(420, 230, 'sensore fissato sopra il servo', 7, 'S', GREY, 'c')
 
 
@@ -1254,11 +1260,12 @@ def montaggio(pid):
     if pid == 'radar':
         return [
             ('Servo', 'Spinotto del servo sui piedini 42 della breakout: arancione su S, rosso su V, marrone su G.'),
-            ('Sensore: alimentazione e Trig', 'HC-SR04 Vcc → V del 41 · Trig → S del 41 · Gnd → G del 40.'),
+            ('Morsetti verdi', 'I fili che vanno alla breakout finiscono nei morsetti a vite verdi: allenta la vite, infila la punta maschio del cavetto, stringi e tira piano per controllare che tenga.'),
+            ('Sensore (cavetti maschio-femmina)', 'Femmina sui piedini dell’HC-SR04. Vcc → fila + della breadboard (colonna 12) · Gnd → fila – (colonna 12) · Trig → morsetto 41. Lascia i cavetti un po’ morbidi: il sensore gira col servo.'),
             ('Resistenza da 1 kΩ', 'Marrone-nero-nero-marrone: una gamba nel foro c11, l’altra nel foro c7.'),
             ('Resistenza da 2 kΩ', 'Rosso-nero-nero-marrone: una gamba nel foro a7, l’altra nella fila – (colonna 7).'),
-            ('Echo e GPIO40', 'HC-SR04 Echo → foro e11 (colonna della 1 kΩ). Dal foro e7 (colonna dove si toccano le due resistenze) un filo al piedino S del 40.'),
-            ('Massa della breadboard', 'Dalla G della breakout un filo nero alla fila – della breadboard: così la 2 kΩ arriva a GND.'),
+            ('Echo e GPIO40', 'HC-SR04 Echo (maschio-femmina) → foro e11 (colonna della 1 kΩ). Dal foro e7 (colonna dove si toccano le due resistenze) un maschio-maschio al morsetto 40.'),
+            ('Massa e 5 V della breadboard', 'Maschio-maschio nero dalla fila – (colonna 2) al morsetto GND; maschio-maschio rosso dalla fila + (colonna 1) al morsetto 5V (in basso a sinistra). Il 5V c’è solo con l’alimentatore nel jack.'),
         ]
     if pid == 'distance':
         return [
