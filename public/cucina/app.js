@@ -14,6 +14,7 @@ let net = null;
 let stato = null;
 let scarto = 0;                 // differenza tra l'orologio del ponte e quello del telefono
 let imgts = 0;
+let da = 0;                     // primo evento della pagina mostrata in «Cosa è successo»
 
 for (const k of ['lab:net', 'cucina:net']) try { net = JSON.parse(localStorage.getItem(k)) || net; } catch (e) { /* */ }
 
@@ -49,8 +50,8 @@ function messaggio(testo) {
 
 const indirizzo = (path, extra = '') => `/api/${path}?dev=${net.dev}&key=${net.key}${extra}`;
 
-async function api(path, dati) {
-  const r = await fetch(indirizzo(path), dati ? { method: 'POST', body: JSON.stringify(dati) } : { cache: 'no-store' });
+async function api(path, dati, extra) {
+  const r = await fetch(indirizzo(path, extra), dati ? { method: 'POST', body: JSON.stringify(dati) } : { cache: 'no-store' });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) {
     throw new Error(j.error === 'chiave errata' ? 'Il codice della scheda non è valido' : j.error || 'Il ponte Internet non risponde');
@@ -117,6 +118,11 @@ function disegna() {
     li.append(t, p);
     return li;
   }) : [Object.assign(document.createElement('li'), { textContent: 'Ancora niente.' })]));
+  da = s.da || 0;
+  $('pagine').hidden = !(s.quanti > s.eventi.length);
+  $('pagina').textContent = `${da + 1}–${da + s.eventi.length} di ${s.quanti}`;
+  $('recenti').disabled = !da;
+  $('vecchi').disabled = da + s.eventi.length >= s.quanti;
 
   if (!document.activeElement || !document.activeElement.id.startsWith('cfg')) {
     $('cfgEntra').value = s.cfg.entra;
@@ -155,8 +161,13 @@ function programma() {
 
 function applica(s) { stato = s; scarto = s.ora - Date.now(); disegna(); programma(); }
 
-async function aggiorna() {
-  try { applica(await api('cucina')); } catch (e) {
+async function aggiorna(vai) {
+  const giro = aggiorna.giro = (aggiorna.giro || 0) + 1;
+  if (typeof vai === 'number') da = vai;
+  try {
+    const s = await api('cucina', null, '&da=' + da);
+    if (giro === aggiorna.giro) applica(s);          // una risposta in ritardo non riporta alla pagina di prima
+  } catch (e) {
     $('rete').textContent = 'Senza Internet';
     $('rete').className = 'rete no';
     if (!stato) { $('frase').textContent = 'Non riesco a leggere lo stato'; $('scena').textContent = e.message; }
@@ -357,6 +368,9 @@ async function persone() {
       : r.persone.length ? 'Ricevono gli avvisi: ' + r.persone.map((p) => p.nome).join(', ') + '.' : 'Nessuno riceve ancora gli avvisi su Telegram.';
   } catch (e) { /* */ }
 }
+
+$('recenti').addEventListener('click', () => aggiorna(Math.max(0, da - stato.perPagina)));
+$('vecchi').addEventListener('click', () => aggiorna(da + stato.perPagina));
 
 async function collegaVicina(tipo) {
   if (vicina.kind) { await vicina.disconnect(); return; }

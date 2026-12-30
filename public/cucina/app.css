@@ -44,6 +44,10 @@ dt{color:var(--tenue)}dd{margin:0;font-weight:600;text-align:right;font-variant-
 ol{list-style:none;margin:0;padding:0}
 #eventi li{display:grid;grid-template-columns:6.4em 1fr;gap:10px;padding:8px 0;border-bottom:1px solid var(--bordo)}
 #eventi time{color:var(--tenue);font-size:.88rem;font-variant-numeric:tabular-nums}
+#eventi li{min-height:2.9em}
+.pagine{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
+.pagine[hidden]{display:none}
+.pagine span{color:var(--tenue);font-size:.9rem;font-variant-numeric:tabular-nums;white-space:nowrap}
 #eventi .grave{font-weight:700;color:var(--all)}
 details{background:var(--carta);border:1px solid var(--bordo);border-radius:14px;padding:0 16px}
 summary{padding:14px 0;font-weight:600;cursor:pointer}

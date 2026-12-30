@@ -324,7 +324,7 @@ export class Relay extends DurableObject {
     if (url.pathname === '/api/cucina/foto') return this.archivioLeggi(url.searchParams);
     if (url.pathname === '/api/cucina') {
       if (req.method === 'POST') return this.cucinaAzione(await req.json().catch(() => ({})));
-      return json(await this.cucinaStato());
+      return json(await this.cucinaStato(Number(url.searchParams.get('da')) || 0));
     }
 
     if (url.pathname === '/api/stato') return json({ board: this.boards().length > 0, apps: this.ctx.getWebSockets('app').length });
@@ -507,17 +507,21 @@ export class Relay extends DurableObject {
     const ora = Date.now();
     await this.ctx.storage.put({
       cucina: st, cucinaCfg: cfg,
-      cucinaEventi: [...nuovi.map((testo) => ({ ts: ora, testo })).reverse(), ...eventi].slice(0, 60),
+      cucinaEventi: [...nuovi.map((testo) => ({ ts: ora, testo })).reverse(), ...eventi].slice(0, 500),
       riepilogo: cucina.riassunto(st, cfg, ora).testo + (st.v && st.v.scena ? '\n' + st.v.scena : '') + (st.ts ? '\nUltimo controllo: ' + oraItalia(st.ts) : ''),
     });
     this.toApps('{"t":"cucina"}');
   }
 
-  async cucinaStato() {
+  // gli eventi vanno all'app una pagina alla volta, a partire da «da»
+  async cucinaStato(da = 0) {
     const { st, cfg, eventi } = await this.cucinaLeggi();
+    const PAGINA = 10;
+    const ultima = Math.max(0, Math.ceil(eventi.length / PAGINA) - 1);
+    const inizio = Math.min(Math.max(0, Math.floor(da / PAGINA)), ultima) * PAGINA;
     const ora = Date.now();
     const giorno = new Date(ora).toISOString().slice(0, 10);
-    return { ora, online: this.vive().length > 0, cfg, eventi, riassunto: cucina.riassunto(st, cfg, ora),
+    return { ora, online: this.vive().length > 0, cfg, eventi: eventi.slice(inizio, inizio + PAGINA), da: inizio, quanti: eventi.length, perPagina: PAGINA, riassunto: cucina.riassunto(st, cfg, ora),
       visto: st.v || null, ts: st.ts || 0, persona: st.persona || 0, dentro: st.dentro || 0, presenza: cucina.presenza(st, ora),
       pausaFino: st.pausaFino > ora ? st.pausaFino : 0, oggi: st.giorno === giorno ? st.oggi : 0,
       imgts: (await this.ctx.storage.get('imgts')) || 0, ver: st.ver || 0, archivio: await this.archivioConti() };
