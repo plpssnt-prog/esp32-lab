@@ -346,7 +346,7 @@ export class Relay extends DurableObject {
     await this.ctx.storage.put('contatto', Date.now());
     if (await this.ctx.storage.get('vegliaAvvisata')) {
       await this.ctx.storage.delete('vegliaAvvisata');
-      await this.notifica('Cucina: la scheda è di nuovo collegata', (await this.ctx.storage.get('riepilogo')) || '', true);
+      await this.notifica((await this.luogo()) + ': la scheda è di nuovo collegata', (await this.ctx.storage.get('riepilogo')) || '', true);
     }
     await this.ctx.storage.setAlarm(Date.now() + veglia * 60000);
   }
@@ -362,7 +362,7 @@ export class Relay extends DurableObject {
     for (const ws of this.boards()) { try { ws.close(1001, 'muta'); } catch (e) { /* */ } }   // collegamenti morti (es. powerbank scarico)
     this.toApps('{"t":"net","board":false}');
     await this.ctx.storage.put('vegliaAvvisata', true);
-    await this.notifica('Cucina: la scheda non si fa sentire', `Nessun contatto da ${min} minuti: batteria scarica, scheda spenta o Wi-Fi assente?`, true);
+    await this.notifica((await this.luogo()) + ': la scheda non si fa sentire', `Nessun contatto da ${min} minuti: batteria scarica, scheda spenta o Wi-Fi assente?`, true);
     await this.ctx.storage.setAlarm(Date.now() + 6 * 3600000);     // ripeto ogni 6 ore
   }
 
@@ -496,7 +496,13 @@ export class Relay extends DurableObject {
     return { v: null, errore };
   }
 
-  // ---- «Occhio in cucina» (app in /cucina/): le regole degli avvisi sono in cucina.js
+  // ---- «Occhio» (app nel repository occhio; /cucina/ porta la'): le regole degli avvisi sono in cucina.js
+  // nome del posto per i messaggi; i progetti con la «veglia» fatti per la cucina non hanno impostazioni
+  async luogo() {
+    const cfg = await this.ctx.storage.get('cucinaCfg');
+    return cfg ? cucina.nome(cucina.pulisciCfg(cfg)) : 'Cucina';
+  }
+
   async cucinaLeggi() {
     const m = await this.ctx.storage.get(['cucina', 'cucinaCfg', 'cucinaEventi']);
     return { st: m.get('cucina') || {}, cfg: cucina.pulisciCfg(m.get('cucinaCfg')), eventi: m.get('cucinaEventi') || [] };
@@ -508,7 +514,7 @@ export class Relay extends DurableObject {
     await this.ctx.storage.put({
       cucina: st, cucinaCfg: cfg,
       cucinaEventi: [...nuovi.map((testo) => ({ ts: ora, testo })).reverse(), ...eventi].slice(0, 500),
-      riepilogo: cucina.riassunto(st, cfg, ora).testo + (st.v && st.v.scena ? '\n' + st.v.scena : '') + (st.ts ? '\nUltimo controllo: ' + oraItalia(st.ts) : ''),
+      riepilogo: cucina.nome(cfg) + ': ' + cucina.riassunto(st, cfg, ora).testo + (st.v && st.v.scena ? '\n' + st.v.scena : '') + (st.ts ? '\nUltimo controllo: ' + oraItalia(st.ts) : ''),
     });
     this.toApps('{"t":"cucina"}');
   }
@@ -651,12 +657,12 @@ export class Relay extends DurableObject {
     else {
       // per confermare un pericolo guarda prima l'altro modello: un secondo parere vero
       const modelli = d.st.pericolo ? [cucina.SCOUT, cucina.GEMMA] : [cucina.GEMMA, cucina.SCOUT];
-      ({ v, errore } = await this.chiediVisione(img, modelli, cucina.DOMANDA, cucina.leggi, 400));
+      ({ v, errore } = await this.chiediVisione(img, modelli, cucina.domanda(d.cfg.luogo), cucina.leggi, 400));
     }
     // rileggo: mentre l'AI guardava possono essere cambiate impostazioni o pausa
     d = await this.cucinaLeggi();
     const ora = Date.now();
-    const r = v ? cucina.valuta(d.st, v, d.cfg, ora) : cucina.errore(d.st, errore, ora);
+    const r = v ? cucina.valuta(d.st, v, d.cfg, ora) : cucina.errore(d.st, errore, ora, d.cfg);
     const giorno = new Date(ora).toISOString().slice(0, 10);
     r.st.oggi = (r.st.giorno === giorno ? r.st.oggi || 0 : 0) + 1;
     r.st.giorno = giorno;
@@ -672,7 +678,7 @@ export class Relay extends DurableObject {
   async cucinaAzione({ azione, v }) {
     const ora = Date.now();
     const d = await this.cucinaLeggi();
-    if (azione === 'prova') return json(await this.notifica('Occhio in cucina: prova', 'Gli avvisi funzionano. Sotto trovi l’ultima foto.', true, 'ultima'));
+    if (azione === 'prova') return json(await this.notifica(cucina.nome(d.cfg) + ': prova', 'Gli avvisi funzionano. Sotto trovi l’ultima foto.', true, 'ultima'));
     if (azione === 'guarda') {
       if (!this.vive().length) return json({ error: 'La scheda non è collegata' }, 409);
       if (d.st.pausaFino > ora) return json({ error: 'La telecamera è in pausa' }, 409);
@@ -766,7 +772,7 @@ export class Relay extends DurableObject {
         try { m = JSON.parse(msg); } catch (e) { /* */ }
         if (m.t === 'vedi') { this.ctx.waitUntil(m.modo === 'cucina' ? this.cucinaGuarda(ws) : this.visione(ws)); return; }
       }
-      if (msg.includes('"cucina"')) {             // «Occhio in cucina» si presenta
+      if (msg.includes('"cucina"')) {             // «Occhio» si presenta
         let m = {};
         try { m = JSON.parse(msg); } catch (e) { /* */ }
         if (m.t === 'cucina') { await this.cucinaCiao(m.avvio, Number(m.ver) || 1); return; }

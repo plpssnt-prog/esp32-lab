@@ -1,8 +1,9 @@
-// «Occhio in cucina»: domanda per l'AI, lettura della risposta e regole degli avvisi.
+// «Occhio» (nato per la cucina, da cui i nomi nel codice): domanda per l'AI, lettura della risposta e regole degli avvisi.
 // Funzioni pure (niente rete ne' storage): si provano con «node --test test/*.test.mjs».
 
 // entra: avviso quando arriva qualcuno (no | sempre | notte); nessuno: ore senza vedere nessuno (0 = mai)
-export const CFG_BASE = { entra: 'no', nessuno: 0, terra: true, massimo: 600, spazio: 200 };
+// luogo: nome del posto controllato, scelto dall'utente («Cucina», «Ingresso»...); vuoto = non detto
+export const CFG_BASE = { luogo: '', entra: 'no', nessuno: 0, terra: true, massimo: 600, spazio: 200 };
 const LIMITI = { massimo: [50, 1500] };
 const AMMESSI = { entra: ['no', 'sempre', 'notte'], nessuno: [0, 3, 6, 12, 24] };
 const NOTTE = [22, 7];
@@ -23,14 +24,14 @@ const ERRORI_AVVISO = 5;
 export const GEMMA = '@cf/google/gemma-4-26b-a4b-it';
 export const SCOUT = '@cf/meta/llama-4-scout-17b-16e-instruct';
 
-export const DOMANDA = 'Foto di una telecamera fissa in una cucina di casa. Serve per sapere se ci sono persone e se stanno bene. ' +
+export const domanda = (luogo) => 'Foto di una telecamera fissa' + (luogo ? ' (posto: ' + luogo + ')' : '') + '. Serve per sapere se ci sono persone e se stanno bene. ' +
   'Rispondi SOLO con un oggetto JSON, senza altro testo: {"persone": numero, "a_terra": "si|no|incerto", "fumo": "si|no|incerto", ' +
   '"incendio": "si|no|incerto", "insolito": "testo", "visibile": "bene|male|no", "scena": "testo"}. ' +
-  'persone: quante persone vere ci sono nella stanza. Conta anche chi si vede solo in parte (mani, braccia, gambe, schiena) o al bordo della foto. ' +
+  'persone: quante persone vere ci sono nell’inquadratura. Conta anche chi si vede solo in parte (mani, braccia, gambe, schiena) o al bordo della foto. ' +
   'NON contare animali, quadri, fotografie, schermi, riflessi, vestiti appesi. ' +
-  'a_terra: "si" solo se una persona è sdraiata o caduta sul pavimento; chi è seduto, chinato o in ginocchio NON è a terra. ' +
-  'fumo: "si" solo se c’è fumo vero nella stanza; il vapore di una pentola, i riflessi e la foto sfocata NON sono fumo. ' +
-  'incendio: "si" solo se qualcosa brucia fuori dal fornello; la fiamma normale sotto una pentola NON è un incendio. ' +
+  'a_terra: "si" solo se una persona è sdraiata o caduta sul pavimento; chi è seduto, chinato, in ginocchio, a letto o sul divano NON è a terra. ' +
+  'fumo: "si" solo se c’è fumo vero; vapore, nebbia, riflessi e la foto sfocata NON sono fumo. ' +
+  'incendio: "si" solo se qualcosa brucia e non dovrebbe; la fiamma normale di un fornello, di un camino, di una candela o di un barbecue NON è un incendio. ' +
   'insolito: una frase breve solo per un possibile danno (per esempio acqua sul pavimento), altrimenti "". ' +
   'visibile: "no" se la foto è nera o illeggibile. ' +
   'scena: una frase breve in italiano su cosa fanno le persone; se non c’è nessuno, su quello che si nota. Non dire chi sono e non indicarne l’età. Descrivi solo quello che si vede davvero.';
@@ -69,6 +70,9 @@ export function pulisciCfg(vecchia, nuova = {}) {
   }
   for (const k of Object.keys(AMMESSI)) if (AMMESSI[k].includes(nuova[k])) c[k] = nuova[k];
   if (SPAZI.includes(nuova.spazio)) c.spazio = nuova.spazio;
+  // prima l'app guardava solo la cucina: chi ha impostazioni senza luogo viene da li'
+  if (vecchia && !('luogo' in vecchia)) c.luogo = 'Cucina';
+  if (typeof nuova.luogo === 'string') c.luogo = nuova.luogo.replace(/[^\p{L}\p{N} '’.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 30);
   if ('terra' in nuova) c.terra = !!nuova.terra;
   return c;
 }
@@ -89,6 +93,8 @@ export function notte(ts) {
   return h >= NOTTE[0] || h < NOTTE[1];
 }
 
+// inizio dei messaggi su Telegram
+export const nome = (cfg) => (cfg && cfg.luogo) || 'Occhio';
 const quante = (n) => (n === 1 ? 'una persona' : n + ' persone');
 const NOMI = { fuoco: 'fuoco', fumo: 'fumo', terra: 'una persona a terra' };
 
@@ -120,7 +126,7 @@ export function valuta(prima, v, cfg, ora) {
       eventi.push(v.persone === 1 ? 'È entrato qualcuno' : 'Sono entrate ' + quante(v.persone));
       if ((cfg.entra === 'sempre' || (cfg.entra === 'notte' && notte(ora))) && ora - (prima.avvisoEntra || 0) >= RIPETI_ENTRA) {
         st.avvisoEntra = ora;
-        avvisi.push({ titolo: v.persone === 1 ? 'Cucina: è entrato qualcuno' : 'Cucina: sono entrate ' + quante(v.persone), testo: v.scena });
+        avvisi.push({ titolo: v.persone === 1 ? nome(cfg) + ': è entrato qualcuno' : nome(cfg) + ': sono entrate ' + quante(v.persone), testo: v.scena });
       }
     } else if (v.persone > (prima.max || 1)) {
       st.max = v.persone;
@@ -132,7 +138,7 @@ export function valuta(prima, v, cfg, ora) {
       st.vuote = (prima.vuote || 0) + 1;
       if (st.vuote >= 2) {
         const ms = Math.max(0, (prima.persona || ora) - prima.dentro);
-        eventi.push('Cucina vuota, qualcuno c’è stato per ' + durata(ms));
+        eventi.push('Non c’è più nessuno: qualcuno c’è stato per ' + durata(ms));
         st.gente = { ...gente, ms: gente.ms + ms };
         st.dentro = 0; st.vuote = 0; st.max = 0;
       }
@@ -140,8 +146,8 @@ export function valuta(prima, v, cfg, ora) {
     const da = Math.max(st.persona || 0, st.da);
     if (cfg.nessuno && !st.dentro && !prima.avvisoNessuno && ora - da >= cfg.nessuno * 3600000) {
       st.avvisoNessuno = true;
-      eventi.push('AVVISO: nessuno in cucina da ' + durata(ora - da));
-      avvisi.push({ titolo: 'Cucina: non vedo nessuno da ' + durata(ora - da), testo: v.scena });
+      eventi.push('AVVISO: nessuno da ' + durata(ora - da));
+      avvisi.push({ titolo: nome(cfg) + ': non vedo nessuno da ' + durata(ora - da), testo: v.scena });
     }
   }
 
@@ -160,7 +166,7 @@ export function valuta(prima, v, cfg, ora) {
       if (!prima.avvisoPericolo || ora - prima.avvisoPericolo >= RIPETI_PERICOLO) {
         st.avvisoPericolo = ora;
         eventi.push('ALLARME: vedo ' + NOMI[pericolo]);
-        avvisi.push({ titolo: 'Cucina: vedo ' + NOMI[pericolo] + '!', testo: v.scena || 'Guarda subito la foto.' });
+        avvisi.push({ titolo: nome(cfg) + ': vedo ' + NOMI[pericolo] + '!', testo: v.scena || 'Guarda subito la foto.' });
       }
     }
   } else if (prima.pericolo) {
@@ -174,15 +180,15 @@ export function valuta(prima, v, cfg, ora) {
   return { st, avvisi, eventi, conferma };
 }
 
-// l'AI non ha risposto: dopo qualche tentativo di fila bisogna saperlo, altrimenti la cucina non e' controllata
-export function errore(prima, testo, ora) {
+// l'AI non ha risposto: dopo qualche tentativo di fila bisogna saperlo, altrimenti nessuno controlla
+export function errore(prima, testo, ora, cfg) {
   const st = { ...prima, errori: (prima.errori || 0) + 1, ultimoErrore: String(testo).slice(0, 160) };
   const avvisi = [];
   const eventi = [];
   if (st.errori >= ERRORI_AVVISO && !prima.avvisoErrori) {
     st.avvisoErrori = true;
-    eventi.push('L’AI non risponde: cucina non controllata');
-    avvisi.push({ titolo: 'Cucina: non riesco a controllare', testo: 'L’AI non risponde da un po’: guarda tu la foto. (' + st.ultimoErrore + ')' });
+    eventi.push('L’AI non risponde: nessun controllo');
+    avvisi.push({ titolo: nome(cfg) + ': non riesco a controllare', testo: 'L’AI non risponde da un po’: guarda tu la foto. (' + st.ultimoErrore + ')' });
   }
   return { st, avvisi, eventi };
 }
@@ -207,10 +213,10 @@ export function riassunto(st, cfg, ora) {
   if (!st.v) return { livello: 'muto', testo: 'Nessun controllo ancora' };
   const v = st.v;
   if (st.pericoloOk) return { livello: 'allarme', testo: 'Vedo ' + (NOMI[st.tipo] || 'fumo') + '!' };
-  if (st.avvisoErrori) return { livello: 'attenzione', testo: 'L’AI non risponde: cucina non controllata' };
+  if (st.avvisoErrori) return { livello: 'attenzione', testo: 'L’AI non risponde: nessun controllo' };
   if (st.pericolo) return { livello: 'attenzione', testo: 'Sto ricontrollando: forse c’è ' + (NOMI[st.tipo] || 'fumo') };
-  if (v.visibile === 'no') return { livello: 'attenzione', testo: 'È buio o l’obiettivo è coperto: non vedo la cucina' };
-  if (v.persone) return { livello: 'ok', testo: v.persone === 1 ? 'C’è una persona in cucina' : 'Ci sono ' + v.persone + ' persone in cucina' };
-  if (st.avvisoNessuno) return { livello: 'attenzione', testo: 'Nessuno in cucina da ' + durata(ora - Math.max(st.persona || 0, st.da || 0)) };
-  return { livello: 'ok', testo: 'Nessuno in cucina' };
+  if (v.visibile === 'no') return { livello: 'attenzione', testo: 'È buio o l’obiettivo è coperto: non vedo niente' };
+  if (v.persone) return { livello: 'ok', testo: v.persone === 1 ? 'C’è una persona' : 'Ci sono ' + v.persone + ' persone' };
+  if (st.avvisoNessuno) return { livello: 'attenzione', testo: 'Nessuno da ' + durata(ora - Math.max(st.persona || 0, st.da || 0)) };
+  return { livello: 'ok', testo: 'Non c’è nessuno' };
 }

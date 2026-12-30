@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { leggi, valuta, errore, pausa, presenza, pulisciCfg, riassunto, sempre, durata, notte, CFG_BASE, SEMPRE, SEMPRE_GENTE, SEMPRE_VUOTA } from '../src/cucina.js';
+import { leggi, valuta, errore, pausa, presenza, pulisciCfg, riassunto, sempre, durata, notte, CFG_BASE, domanda, SEMPRE, SEMPRE_GENTE, SEMPRE_VUOTA } from '../src/cucina.js';
 
 const M = 60000;
 const T0 = Date.UTC(2027, 0, 15, 9);          // le 10 di mattina in Italia
@@ -26,7 +26,7 @@ test('legge la risposta anche dentro ```json e con valori strani', () => {
 
 test('entrata subito, uscita dopo due foto vuote, con la durata', () => {
   const r = scorri([[0, {}], [5, uno], [7, uno], [9, { persone: 2 }], [35, uno], [36, {}], [37, {}]]);
-  assert.deepEqual(r.eventi, ['È entrato qualcuno', 'Ora sono in 2', 'Cucina vuota, qualcuno c’è stato per 30 minuti']);
+  assert.deepEqual(r.eventi, ['È entrato qualcuno', 'Ora sono in 2', 'Non c’è più nessuno: qualcuno c’è stato per 30 minuti']);
   assert.equal(r.st.dentro, 0);
   assert.deepEqual(presenza(r.st, T0 + 40 * M), { n: 1, ms: 30 * M });
   assert.equal(r.avvisi.length, 0);           // gli avvisi di entrata sono spenti finche' non si scelgono
@@ -70,7 +70,7 @@ test('nessuno da N ore: un avviso solo, poi si riarma', () => {
 test('persona a terra: serve la conferma, si può spegnere', () => {
   const t = { persone: 1, terra: 'si' };
   assert.equal(scorri([[0, t]]).conferma, true); assert.equal(scorri([[0, t]]).avvisi.length, 0);
-  assert.equal(scorri([[0, t], [0.5, t]]).avvisi[0].titolo, 'Cucina: vedo una persona a terra!');
+  assert.equal(scorri([[0, t], [0.5, t]]).avvisi[0].titolo, 'Occhio: vedo una persona a terra!');
   assert.equal(scorri([[0, t], [0.5, uno]]).eventi.at(-1), 'Falso allarme: nessuno a terra');
   assert.equal(scorri([[0, t], [0.5, t]], { ...CFG_BASE, terra: false }).avvisi.length, 0);
   assert.equal(scorri([[0, { fumo: 'si' }], [0.5, t]]).avvisi.length, 0);   // un sospetto non ne conferma un altro
@@ -103,10 +103,10 @@ test('pausa: chiude la visita e il conto di «nessuno» riparte dalla fine', () 
 });
 
 test('impostazioni: valori ammessi, e quelle vecchie sul fornello spariscono', () => {
-  assert.deepEqual(pulisciCfg({ assenza: 10, fornello: true, massimo: 300, spazio: 50 }), { ...CFG_BASE, massimo: 300, spazio: 50 });
+  assert.deepEqual(pulisciCfg({ assenza: 10, fornello: true, massimo: 300, spazio: 50 }), { ...CFG_BASE, luogo: 'Cucina', massimo: 300, spazio: 50 });
   assert.deepEqual(pulisciCfg(undefined), CFG_BASE);
-  assert.deepEqual(pulisciCfg({}, { entra: 'x', nessuno: 5, spazio: 9999, massimo: 99999, terra: 0 }), { ...CFG_BASE, massimo: 1500, terra: false });
-  assert.deepEqual(pulisciCfg({}, { entra: 'notte', nessuno: 6, spazio: 0 }), { ...CFG_BASE, entra: 'notte', nessuno: 6, spazio: 0 });
+  assert.deepEqual(pulisciCfg(undefined, { entra: 'x', nessuno: 5, spazio: 9999, massimo: 99999, terra: 0 }), { ...CFG_BASE, massimo: 1500, terra: false });
+  assert.deepEqual(pulisciCfg(undefined, { entra: 'notte', nessuno: 6, spazio: 0 }), { ...CFG_BASE, entra: 'notte', nessuno: 6, spazio: 0 });
 });
 
 test('ogni quanto guardare', () => {
@@ -117,13 +117,23 @@ test('ogni quanto guardare', () => {
 test('frasi', () => {
   const dice = (passi, min = 0, cfg) => riassunto(scorri(passi, cfg).st, cfg || CFG_BASE, T0 + min * M);
   assert.equal(riassunto({}, CFG_BASE, T0).livello, 'muto');
-  assert.equal(dice([[0, {}]]).testo, 'Nessuno in cucina');
-  assert.equal(dice([[0, uno]]).testo, 'C’è una persona in cucina');
-  assert.equal(dice([[0, { persone: 3 }]]).testo, 'Ci sono 3 persone in cucina');
+  assert.equal(dice([[0, {}]]).testo, 'Non c’è nessuno');
+  assert.equal(dice([[0, uno]]).testo, 'C’è una persona');
+  assert.equal(dice([[0, { persone: 3 }]]).testo, 'Ci sono 3 persone');
   assert.equal(dice([[0, { persone: 1, terra: 'si' }], [0.5, { persone: 1, terra: 'si' }]]).livello, 'allarme');
   assert.equal(durata(0), 'meno di un minuto'); assert.equal(durata(61 * M), '1 ora e 1 minuto'); assert.equal(durata(120 * M), '2 ore');
   // stato salvato dalla versione che guardava il fornello
   const vecchio = { v: { persone: 0, fornello: 'spento', fumo: 'no', incendio: 'no', visibile: 'bene', scena: 'x' }, ts: T0 - M, persona: T0 - 5 * M, accesoDa: 0 };
-  assert.equal(riassunto(vecchio, CFG_BASE, T0).testo, 'Nessuno in cucina');
+  assert.equal(riassunto(vecchio, CFG_BASE, T0).testo, 'Non c’è nessuno');
   assert.equal(valuta(vecchio, vista(uno), CFG_BASE, T0).eventi[0], 'È entrato qualcuno');
+});
+
+test('luogo: nei messaggi e nella domanda, ripulito; chi viene dalla versione «cucina» lo tiene', () => {
+  const cfg = pulisciCfg({ luogo: '', entra: 'sempre' }, { luogo: '  Camera "di"\n Anna{} ' });
+  assert.equal(cfg.luogo, 'Camera di Anna');
+  assert.equal(scorri([[0, uno]], cfg).avvisi[0].titolo, 'Camera di Anna: è entrato qualcuno');
+  assert.equal(scorri([[0, uno]], { ...cfg, luogo: '' }).avvisi[0].titolo, 'Occhio: è entrato qualcuno');
+  assert.match(domanda('Garage'), /posto: Garage/); assert.doesNotMatch(domanda(''), /posto|cucina/i);
+  assert.equal(pulisciCfg({ entra: 'no' }).luogo, 'Cucina'); assert.equal(pulisciCfg({ luogo: '' }).luogo, '');
+  assert.equal(pulisciCfg(cfg, { luogo: 'x'.repeat(99) }).luogo.length, 30); assert.equal(pulisciCfg(cfg, { luogo: 5 }).luogo, 'Camera di Anna');
 });
