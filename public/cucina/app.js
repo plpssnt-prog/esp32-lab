@@ -1,12 +1,14 @@
 // Occhio in cucina: app separata da ESP32 Lab, ma con lo stesso ponte Internet, lo stesso codice
 // della scheda (localStorage «lab:net») e gli stessi avvisi Telegram.
-import { Conn } from '../js/conn.js';
+import { Conn, support } from '../js/conn.js';
 
 const $ = (id) => document.getElementById(id);
 const PROGETTO = { id: 'occhio_cucina', title: 'Occhio in cucina' };
 const VER = 3;                  // come VER in scheda.py
 const BASE = '1.9.5';           // runtime (board/main.py) consigliato
-const conn = new Conn();
+const conn = new Conn();        // via Internet: stato, foto, video
+const vicina = new Conn();      // cavo USB o Bluetooth: solo per installare
+const attiva = () => (vicina.kind ? vicina : conn);
 let net = null;
 let stato = null;
 let scarto = 0;                 // differenza tra l'orologio del ponte e quello del telefono
@@ -106,14 +108,19 @@ function etichette() {
 }
 
 function programma() {
-  const i = conn.info;
-  const vecchio = conn.state && conn.state.id === PROGETTO.id && stato && stato.ver < VER;
-  $('programma').textContent = !i ? 'La scheda non è collegata.' : vecchio ? 'C’è una versione nuova del programma: reinstallalo.' : conn.state && conn.state.id === PROGETTO.id
-    ? 'Il programma è installato' + (conn.state.run ? ' e funziona.' : ' ma è fermo: reinstallalo.')
-    : `Sulla scheda ora c’è «${(conn.state && conn.state.app) || 'nessun progetto'}»: installando questo programma verrà sostituito.`;
+  const c = attiva();
+  const i = c.info;
+  const vecchio = c.state && c.state.id === PROGETTO.id && stato && stato.ver < VER;
+  $('programma').textContent = !i ? (c === vicina ? 'Collegata, ma il programma di base non risponde: aggiornalo.' : 'La scheda non è collegata a Internet: collegala con il cavo USB o via Bluetooth.') : vecchio ? 'C’è una versione nuova del programma: reinstallalo.' : c.state && c.state.id === PROGETTO.id
+    ? 'Il programma è installato' + (c.state.run ? ' e funziona.' : ' ma è fermo: reinstallalo.')
+    : `Sulla scheda ora c’è «${(c.state && c.state.app) || 'nessun progetto'}»: installando questo programma verrà sostituito.`;
   $('installa').disabled = !i || !i.cam;
-  $('installa').textContent = conn.state && conn.state.id === PROGETTO.id ? 'Reinstalla il programma' : 'Installa il programma sulla scheda';
-  $('base').hidden = !(i && i.ver < BASE);
+  $('installa').textContent = c.state && c.state.id === PROGETTO.id ? 'Reinstalla il programma' : 'Installa il programma sulla scheda';
+  $('base').hidden = !((i && i.ver < BASE) || (!i && vicina.kind === 'usb'));
+  $('usb').textContent = vicina.kind === 'usb' ? 'Scollega il cavo' : 'Collega con il cavo USB';
+  $('ble').textContent = vicina.kind === 'ble' ? 'Scollega il Bluetooth' : 'Collega via Bluetooth';
+  $('usb').hidden = vicina.kind === 'ble' || !(support.serial || support.usb);
+  $('ble').hidden = vicina.kind === 'usb' || !support.ble;
   if (i && !i.cam) $('programma').textContent = 'Questa scheda non ha la fotocamera nel firmware.';
 }
 
@@ -140,7 +147,10 @@ conn.addEventListener('msg', (e) => {
   if (e.detail.t === 'cucina' && $('archivio').open && !$('grande').open && archivio.foto.length <= 24) archivioCarica(true).catch(() => {});
 });
 conn.addEventListener('info', programma);
-conn.addEventListener('progress', (e) => { $('avanza').value = 100 * e.detail.done / e.detail.total; });
+vicina.addEventListener('info', programma);
+vicina.addEventListener('status', programma);
+vicina.addEventListener('msg', (e) => { if (e.detail.t === 'state') programma(); });
+for (const c of [conn, vicina]) c.addEventListener('progress', (e) => { $('avanza').value = 100 * e.detail.done / e.detail.total; });
 
 // ---------------------------------------------------------------- video in diretta
 const video = { fino: 0, ultimo: 0, n: 0, url: '', ws: null };
@@ -314,18 +324,32 @@ async function persone() {
   } catch (e) { /* */ }
 }
 
+async function collegaVicina(tipo) {
+  if (vicina.kind) { await vicina.disconnect(); return; }
+  try {
+    await (tipo === 'usb' ? vicina.connectUSB() : vicina.connectBLE());
+  } catch (e) {
+    if (e.name === 'NotFoundError') return;                 // scelta annullata
+    if (tipo === 'usb' && /open|access|claim/i.test(e.message)) {
+      throw new Error('La porta USB è occupata o non accessibile: chiudi ESP32 Lab e le altre schede che la usano, stacca e riattacca il cavo e riprova.');
+    }
+    throw e;
+  }
+}
+azione('usb', () => collegaVicina('usb'));
+azione('ble', () => collegaVicina('ble'));
 azione('aggiornaBase', async () => {
   const r = await fetch('../board/main.py', { cache: 'no-store' });
   if (!r.ok) throw new Error('Non riesco a scaricare il programma di base');
   $('avanza').hidden = false;
-  try { await conn.installRuntime(await r.text()); } finally { $('avanza').hidden = true; }
-  messaggio('Programma di base aggiornato: la scheda si riavvia e si ricollega tra circa un minuto.');
+  try { await attiva().installRuntime(await r.text()); } finally { $('avanza').hidden = true; }
+  messaggio('Programma di base aggiornato: la scheda si è riavviata. Adesso reinstalla il programma.');
 });
 azione('installa', async () => {
   const r = await fetch('scheda.py', { cache: 'no-store' });
   if (!r.ok) throw new Error('Non riesco a scaricare il programma');
   $('avanza').hidden = false;
-  try { await conn.uploadProject(PROGETTO, await r.text()); } finally { $('avanza').hidden = true; }
+  try { await attiva().uploadProject(PROGETTO, await r.text()); } finally { $('avanza').hidden = true; }
   messaggio('Programma installato: la prima foto arriva tra poco.');
 });
 

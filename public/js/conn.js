@@ -345,14 +345,22 @@ export class Conn extends EventTarget {
 
   async enterRaw() {
     this._repl = true;
-    this._replBuf = '';
-    await this._usbWrite('\r\x03');
-    await sleep(150);
-    await this._usbWrite('\x03');
-    await sleep(400);
-    this._replBuf = '';
-    await this._usbWrite('\r\x01');
-    await this._waitRepl((b) => b.includes('raw REPL') && b.trimEnd().endsWith('>'), 4000);
+    // la scheda puo' essere occupata (foto, collegamento a Internet): si riprova piu' volte
+    for (let i = 0; ; i++) {
+      this._replBuf = '';
+      await this._usbWrite('\r\x03');
+      await sleep(150);
+      await this._usbWrite('\x03');
+      await sleep(400);
+      this._replBuf = '';
+      await this._usbWrite('\r\x01');
+      try {
+        await this._waitRepl((b) => b.includes('raw REPL') && b.trimEnd().endsWith('>'), 4000);
+        return;
+      } catch (e) {
+        if (i >= 4) { this._repl = false; throw e; }
+      }
+    }
   }
 
   async exec(code, timeout = 10000) {
