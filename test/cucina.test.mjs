@@ -137,3 +137,20 @@ test('luogo: nei messaggi e nella domanda, ripulito; chi viene dalla versione «
   assert.equal(pulisciCfg({ entra: 'no' }).luogo, 'Cucina'); assert.equal(pulisciCfg({ luogo: '' }).luogo, '');
   assert.equal(pulisciCfg(cfg, { luogo: 'x'.repeat(99) }).luogo.length, 30); assert.equal(pulisciCfg(cfg, { luogo: 5 }).luogo, 'Camera di Anna');
 });
+
+test('al buio non si insiste: una foto nera non dice se chi c’era e’ uscito', () => {
+  const cfg = pulisciCfg({ luogo: 'Cucina' });
+  const v = (o) => ({ persone: 0, terra: 'no', fumo: 'no', incendio: 'no', insolito: '', visibile: 'bene', scena: '', ...o });
+  const buio = v({ visibile: 'no' });
+  const ora = Date.UTC(2026, 11, 30, 17);
+  const dentro = valuta({}, v({ persone: 1 }), cfg, ora).st;
+  assert.equal(sempre(valuta(dentro, buio, cfg, ora + 60000).st), 600);        // esce e spegne la luce
+  const vuota = valuta(dentro, v(), cfg, ora + 60000).st;
+  assert.equal(sempre(vuota), 45);
+  const spenta = valuta(vuota, buio, cfg, ora + 105000).st;
+  assert.equal(sempre(spenta), 600);                                           // luce spenta prima della conferma
+  assert.ok(spenta.dentro);
+  assert.equal(valuta(spenta, v(), cfg, ora + 7200000).st.dentro, 0);          // torna la luce: vale come conferma
+  assert.equal(sempre(valuta(spenta, v({ persone: 1 }), cfg, ora + 7200000).st), 120);
+  assert.equal(sempre({ ...spenta, pericolo: ora }), 30);                      // un sospetto si ricontrolla comunque
+});

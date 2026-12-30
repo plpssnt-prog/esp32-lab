@@ -204,8 +204,10 @@ export function pausa(prima, fino, ora) {
   return st;
 }
 
-// con un sospetto aperto si riguarda spesso, anche se la foto di conferma non e' riuscita
-export const sempre = (st) => (st.pericolo ? 30 : st.dentro ? (st.vuote ? SEMPRE_VUOTA : SEMPRE_GENTE) : SEMPRE);
+// con un sospetto aperto si riguarda spesso, anche se la foto di conferma non e' riuscita. Al buio no: una foto nera
+// non conferma che chi c'era e' uscito, e quando torna la luce e' la scheda ad accorgersene
+const buio = (st) => !!st.v && st.v.visibile === 'no';
+export const sempre = (st) => (st.pericolo ? 30 : st.dentro && !buio(st) ? (st.vuote ? SEMPRE_VUOTA : SEMPRE_GENTE) : SEMPRE);
 
 // una frase per l'app e per /stato su Telegram, con il livello: ok | attenzione | allarme | muto
 export function riassunto(st, cfg, ora) {
