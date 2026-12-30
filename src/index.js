@@ -660,7 +660,7 @@ export class Relay extends DurableObject {
     // per capire se funziona: solo numeri, non la descrizione di quello che si vede
     console.log(JSON.stringify({ ev: 'vista', persone: v ? v.persone : null, terra: v?.terra, visibile: v?.visibile, ms: ora - inizio, oggi: r.st.oggi, errore: v ? undefined : errore }));
     await this.cucinaScrivi({ ...d, st: r.st }, r.eventi);
-    rispondi(r.st, d.cfg, { fatto: true, guarda: !!r.conferma, ...(v ? {} : { errore }) });
+    rispondi(r.st, d.cfg, { fatto: true, guarda: !!r.conferma, ...(v ? { persone: v.persone } : { errore }) });
     for (const a of r.avvisi) await this.notifica(a.titolo, a.testo, true, v ? 'ultima' : false);
     await this.contatto();
   }

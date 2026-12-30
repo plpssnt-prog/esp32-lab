@@ -4,7 +4,7 @@ import { Conn, support } from '../js/conn.js';
 
 const $ = (id) => document.getElementById(id);
 const PROGETTO = { id: 'occhio_cucina', title: 'Occhio in cucina' };
-const VER = 5;                  // come VER in scheda.py
+const VER = 6;                  // come VER in scheda.py
 const BASE = '1.9.5';           // runtime (board/main.py) consigliato
 const conn = new Conn();        // via Internet: stato, foto, video
 const vicina = new Conn();      // cavo USB o Bluetooth: solo per installare

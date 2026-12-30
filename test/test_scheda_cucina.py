@@ -15,6 +15,8 @@ class Cam:
     scena = 100
     macchia = False
     clock = []
+    tenda = False
+    giro = 0
     vecchia = False                        # non accetta il clock lento
     def __init__(self, pixel_format, **k):
         Cam.clock.append(k.get('xclk_freq'))
@@ -28,6 +30,10 @@ class Cam:
     def deinit(self): pass
     def capture(self):
         b = bytearray([Cam.scena, 128]) * (640 * 480)
+        Cam.giro += 1
+        if Cam.tenda and Cam.giro // 2 % 2:         # una tenda che si muove: 10 caselle un po' piu' chiare
+            for y in range(0, 64):
+                b[y * 1280:y * 1280 + 320] = bytes([Cam.scena + 25, 128]) * 160
         if Cam.macchia:
             for y in range(100, 260):
                 b[(y * 640 + 200) * 2:(y * 640 + 330) * 2] = bytes([220, 128]) * 130
@@ -105,7 +111,7 @@ def gira(copione, durata, lab=None):
     """copione: {secondo: funzione(lab)}"""
     async def f():
         ora[0] = 0
-        Cam.scena, Cam.macchia = 100, False
+        Cam.scena, Cam.macchia, Cam.tenda = 100, False, False
         l = lab or Lab()
         t = asyncio.ensure_future(scheda.main(l))
         passi = sorted(copione.items())
@@ -162,7 +168,7 @@ class Prove(unittest.TestCase):
 
     def test_si_ripresenta_dopo_una_caduta(self):
         l = gira({50: lambda l: setattr(l, 'ws_ok', False), 60: lambda l: setattr(l, 'ws_ok', True)}, 100)
-        self.assertEqual(l.ciao, [b'{"t":"cucina","ver":5,"avvio":"corrente"}', b'{"t":"cucina","ver":5}'])
+        self.assertEqual(l.ciao, [b'{"t":"cucina","ver":6,"avvio":"corrente"}', b'{"t":"cucina","ver":6}'])
 
     def test_motivo_della_partenza(self):
         ora[0] = 5000
@@ -185,6 +191,20 @@ class Prove(unittest.TestCase):
         l.ble.conns = {1: 23}                                     # telefono collegato: non si tocca
         gira({}, 30, l)
         self.assertTrue(l.ble.visibile)
+
+    def test_impara_a_ignorare_la_tenda(self):
+        l = Lab()
+        l.ordini['persone'] = 0
+        gira({20: lambda l: setattr(Cam, 'tenda', True), 3000: lambda l: setattr(Cam, 'macchia', True)}, 3100, l)
+        prime = [t for t in l.analisi if t < 300]
+        dopo = [t for t in l.analisi if 300 <= t < 3000]
+        self.assertGreater(len(prime), 1)                         # all'inizio la tenda inganna...
+        self.assertLessEqual(len(dopo), 6)                        # ...poi restano quasi solo i controlli fissi
+        self.assertTrue([t for t in l.analisi if 3000 <= t < 3035])   # ma una persona si vede ancora
+        l = Lab()
+        l.ordini['persone'] = 1                                   # se invece e' una persona resto sensibile
+        gira({20: lambda l: setattr(Cam, 'tenda', True)}, 1200, l)
+        self.assertGreater(len(l.analisi), 20)
 
     def test_clock_lento(self):
         Cam.clock.clear()
