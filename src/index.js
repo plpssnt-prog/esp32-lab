@@ -627,7 +627,8 @@ export class Relay extends DurableObject {
     await this.ctx.storage.put('veglia', cucina.VEGLIA);
     await this.cucinaScrivi(d, avvio ? [Object.hasOwn(cucina.PARTENZE, avvio) ? cucina.PARTENZE[avvio] : 'Scheda accesa'] : []);
     await this.contatto();
-    this.cucinaManda(d.st, d.cfg);
+    if (this.spettatori().length) this.cucinaVideoOrdine(d.st, d.cfg);   // si e' ricollegata durante un video: riprende
+    else this.cucinaManda(d.st, d.cfg);
   }
 
   async cucinaGuarda(ws) {
@@ -726,7 +727,7 @@ export class Relay extends DurableObject {
       try { m = JSON.parse(riga); } catch (e) { continue; }
       if (m.t === 'info') console.log(JSON.stringify({ ev: 'scheda_info', ver: m.ver, app: m.id, mem: m.mem, rssi: m.rssi, diario: m.netlog }));
       else if (m.t === 'netlog') console.log(JSON.stringify({ ev: 'scheda_diario', v: m.v }));
-      else if (m.t === 'log' && /^(Video|Foto non|Analisi non|Errore)/.test(String(m.m ?? m.v ?? ''))) console.log(JSON.stringify({ ev: 'scheda_log', v: String(m.m ?? m.v).slice(0, 300) }));
+      else if (m.t === 'log' && /^(Video|Invio|Foto non|Analisi non|Errore)/.test(String(m.m ?? m.v ?? ''))) console.log(JSON.stringify({ ev: 'scheda_log', v: String(m.m ?? m.v).slice(0, 300) }));
     }
   }
 

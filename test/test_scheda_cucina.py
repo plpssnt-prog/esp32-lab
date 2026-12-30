@@ -14,7 +14,12 @@ def modulo(nome, **k):
 class Cam:
     scena = 100
     macchia = False
+    clock = []
+    vecchia = False                        # non accetta il clock lento
     def __init__(self, pixel_format, **k):
+        Cam.clock.append(k.get('xclk_freq'))
+        if Cam.vecchia and 'xclk_freq' in k:
+            raise ValueError('xclk')
         if pixel_format == 'JPEG':
             raise OSError('GC0308')
     def get_pixel_width(self): return 640
@@ -75,8 +80,15 @@ class Coda(list):
             self.lab.ciao.append(m[1])
 
 
+class Ble:
+    def __init__(self): self.conns, self.ble, self.visibile = {}, self, True
+    def adv(self): self.visibile = True
+    def gap_advertise(self, n): self.visibile = False
+
+
 class Lab:
     def __init__(self):
+        self.ble = Ble()
         self.h, self.analisi, self.ciao, self.inviati = {}, [], [], []
         self.video, self.ping, self.rete = [], 0, 300
         self.ws_ok, self.rotta = True, False
@@ -150,7 +162,7 @@ class Prove(unittest.TestCase):
 
     def test_si_ripresenta_dopo_una_caduta(self):
         l = gira({50: lambda l: setattr(l, 'ws_ok', False), 60: lambda l: setattr(l, 'ws_ok', True)}, 100)
-        self.assertEqual(l.ciao, [b'{"t":"cucina","ver":3,"avvio":"corrente"}', b'{"t":"cucina","ver":3}'])
+        self.assertEqual(l.ciao, [b'{"t":"cucina","ver":4,"avvio":"corrente"}', b'{"t":"cucina","ver":4}'])
 
     def test_motivo_della_partenza(self):
         ora[0] = 5000
@@ -160,6 +172,30 @@ class Prove(unittest.TestCase):
         ora[0] = 90000
         self.assertEqual(scheda.partenza(), 'programma')
         causa[0] = 1
+
+    def test_bluetooth_zitto_mentre_e_collegata(self):
+        visto = {}
+        annota = lambda n: lambda l: visto.update({n: l.ble.visibile})
+        rete = lambda v: lambda l: setattr(l, 'ws_ok', v)
+        l = gira({20: annota('su'), 21: rete(False), 60: annota('giu da poco'), 95: annota('giu da tanto'),
+                  96: rete(True), 110: annota('tornata')}, 120)
+        self.assertEqual(visto, {'su': False, 'giu da poco': False, 'giu da tanto': True, 'tornata': False})
+        self.assertTrue(l.ble.visibile)                           # programma fermato: di nuovo visibile
+        l = Lab()
+        l.ble.conns = {1: 23}                                     # telefono collegato: non si tocca
+        gira({}, 30, l)
+        self.assertTrue(l.ble.visibile)
+
+    def test_clock_lento(self):
+        Cam.clock.clear()
+        gira({}, 5)
+        self.assertEqual(Cam.clock[-1], 8000000)
+        Cam.vecchia = True
+        try:
+            self.assertEqual(len(gira({}, 20).analisi), 1)
+            self.assertIsNone(Cam.clock[-1])
+        finally:
+            Cam.vecchia = False
 
     def test_video(self):
         l = gira({50: lambda l: l.h['cucina']({'video': 60}), 70: lambda l: setattr(Cam, 'macchia', True)}, 300)

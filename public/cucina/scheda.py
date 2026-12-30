@@ -11,11 +11,12 @@ from machine import Pin
 import machine
 import asyncio, time
 
-VER = 3                  # versione del programma: l'app avvisa quando ce n'e' una nuova (app.js: VER)
+VER = 4                  # versione del programma: l'app avvisa quando ce n'e' una nuova (app.js: VER)
 OGNI = 10                # secondi tra due scatti di confronto
 PAUSA_AI = 30            # secondi minimi tra due analisi per «e' cambiato qualcosa»
 QUALITA = 55             # JPEG delle foto: piu' bassa = piu' leggera da spedire (all'AI basta)
 ATTESA_AI = 120          # secondi massimi di attesa della risposta
+CLOCK = 8_000_000        # clock della fotocamera: ai 20 MHz normali puo' disturbare il Wi-Fi (invii bloccati)
 COL, RIG = 20, 15        # griglia di confronto della luminosita'
 SOGLIA = 14              # differenza (0-255) perche' una casella conti come cambiata
 CASELLE = 6              # caselle cambiate su 300 perche' la scena conti come cambiata
@@ -69,15 +70,26 @@ def cambiata(a, b):
     return diversi >= CASELLE
 
 
+def apri(**k):
+    """Fotocamera con il clock lento; se il sensore non lo accetta, con quello normale."""
+    try:
+        return Camera(xclk_freq=CLOCK, **k)
+    except Exception as e:
+        if k['pixel_format'] == PixelFormat.JPEG:
+            raise                        # non e' il clock: questo sensore non fa JPEG da solo
+        print('Clock lento non accettato:', e)
+        return Camera(**k)
+
+
 class Occhio:
     """Fotocamera: JPEG dal sensore se lo sa fare, altrimenti YUV e JPEG via software (GC0308)."""
     def __init__(self, lab):
         self.enc = self.enc_video = None
         try:
-            self.cam = Camera(pixel_format=PixelFormat.JPEG, frame_size=FrameSize.VGA, jpeg_quality=QUALITA, fb_count=2)
-        except OSError:
+            self.cam = apri(pixel_format=PixelFormat.JPEG, frame_size=FrameSize.VGA, jpeg_quality=QUALITA, fb_count=2)
+        except Exception:
             import jpeg
-            self.cam = Camera(pixel_format=PixelFormat.YUV422, frame_size=FrameSize.VGA, fb_count=1)
+            self.cam = apri(pixel_format=PixelFormat.YUV422, frame_size=FrameSize.VGA, fb_count=1)
             self.w, self.h = self.cam.get_pixel_width(), self.cam.get_pixel_height()
             self.enc = jpeg.Encoder(width=self.w, height=self.h, pixel_format='YCbYCr', quality=QUALITA)
         lab.log('Sensore:', self.cam.get_sensor_name())
@@ -120,7 +132,7 @@ async def main(lab):
     ms = time.ticks_ms
     passati = lambda t: time.ticks_diff(ms(), t) // 1000      # secondi da t
     S = {'sempre': 600, 'risparmia': False, 'pausa': None, 'guarda': True, 'fatto': False, 'errore': None,
-         'video': None, 'ping': 0}
+         'video': None, 'ping': 0, 'radio': ms(), 'giu': ms()}
 
     def ordini(v):
         S['sempre'] = v.get('sempre', 600)
@@ -161,6 +173,22 @@ async def main(lab):
                 led.value(0)
         await asyncio.sleep_ms(40)
 
+    def radio():
+        """Wi-Fi e Bluetooth usano a turno la stessa antenna: mentre il ponte risponde la scheda non si
+        annuncia via Bluetooth; se resta scollegata per un minuto torna visibile, per poterla sistemare."""
+        S['radio'] = ms()
+        if lab.ws_ok:
+            S['giu'] = ms()
+        if not lab.ble or lab.ble.conns:
+            return
+        try:
+            if lab.ws_ok:
+                lab.ble.ble.gap_advertise(None)
+            elif passati(S['giu']) >= 60:
+                lab.ble.adv()
+        except Exception as e:
+            print('Bluetooth:', e)
+
     lab.on('cucina', ordini)
     lab.on('foto', lambda v: S.update(guarda=True))           # /foto da Telegram
     occhio = Occhio(lab)
@@ -174,6 +202,8 @@ async def main(lab):
     try:
         while True:
             await aspetta(200)
+            if passati(S['radio']) >= 5:
+                radio()
             if not lab.ws_ok:
                 collegata = False
                 continue
@@ -208,11 +238,16 @@ async def main(lab):
                 continue
             S.update(guarda=False, fatto=False, errore=None)
             led.value(1)
-            lab.foto(occhio.jpeg(img))
+            img = occhio.jpeg(img)
+            peso = len(img)
+            lab.foto(img)
             img = None
             lab.net_q.append((1, b'{"t":"vedi","modo":"cucina"}'))
             inizio = ultima = ms()
             while not S['fatto'] and lab.ws_ok and passati(inizio) < ATTESA_AI:
+                if peso and not lab.net_q:   # partita: annoto quanto ci ha messo (finisce nel registro del ponte)
+                    lab.log('Invio: %d kB in %.1f s' % (peso // 1000, time.ticks_diff(ms(), inizio) / 1000))
+                    peso = 0
                 await aspetta(100)
             led.value(1 if S['video'] is not None else 0)
             if S['fatto'] and not S['errore']:
@@ -226,4 +261,9 @@ async def main(lab):
         led.value(0)
         occhio.chiudi()
         lab._frame = normale
+        if lab.ble and not lab.ble.conns:
+            try:
+                lab.ble.adv()            # di nuovo visibile via Bluetooth
+            except Exception:
+                pass
         lab.send('veglia', 0)            # fermata apposta: niente avviso «non si fa sentire»

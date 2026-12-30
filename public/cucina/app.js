@@ -4,7 +4,7 @@ import { Conn, support } from '../js/conn.js';
 
 const $ = (id) => document.getElementById(id);
 const PROGETTO = { id: 'occhio_cucina', title: 'Occhio in cucina' };
-const VER = 3;                  // come VER in scheda.py
+const VER = 4;                  // come VER in scheda.py
 const BASE = '1.9.5';           // runtime (board/main.py) consigliato
 const conn = new Conn();        // via Internet: stato, foto, video
 const vicina = new Conn();      // cavo USB o Bluetooth: solo per installare
@@ -177,8 +177,8 @@ function videoFerma(perche) {
 function videoGiro() {
   const resta = Math.round((video.fino - Date.now()) / 1000);
   if (resta <= 0) { videoFerma('Video spento dopo 5 minuti per non scaricare il powerbank.'); return; }
-  if (Date.now() - video.ultimo > 20000) {
-    videoFerma(stato && stato.ver < VER ? 'Per il video serve la versione nuova del programma: reinstallalo dalla sezione «Scheda».' : 'Il video non arriva: il Wi-Fi in cucina è debole o la scheda è occupata. Riprova.');
+  if (Date.now() - video.ultimo > 45000) {
+    videoFerma(stato && stato.ver < VER ? 'Per il video serve la versione nuova del programma: reinstallalo dalla sezione «Scheda».' : (video.n ? 'Il video si è fermato' : 'Il video non arriva') + ': la scheda non riesce a trasmettere. Riprova tra un minuto.');
     return;
   }
   $('quando').textContent = video.n ? `In diretta, si spegne tra ${Math.floor(resta / 60)}:${String(resta % 60).padStart(2, '0')}` : 'Aspetto il video…';
