@@ -2,148 +2,21 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Occhio in cucina</title>
-<meta name="description" content="La telecamera controlla la cucina e dice chi c’è, da quanto, e avvisa se qualcosa non va.">
-<meta name="theme-color" content="#fbf8f3">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icona.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icona-192.png">
-<link rel="stylesheet" href="app.css">
+<title>Occhio in cucina</title>
+<style>body{font:18px/1.5 system-ui,sans-serif;background:#fbf8f3;color:#2b2622;margin:0;padding:32px 20px}a{color:#a8431c}</style>
 </head>
 <body>
-<header>
-  <h1><img src="icona.svg" alt="" width="30" height="30"> Occhio in cucina</h1>
-  <span id="rete" class="rete" role="status">Collegamento…</span>
-</header>
-
-<main id="vista" hidden>
-  <div class="colonna guardo">
-  <section id="stato" class="stato muto" aria-live="polite">
-    <strong id="frase">Carico…</strong>
-    <p id="scena"></p>
-  </section>
-
-  <figure>
-    <img id="foto" alt="Ultima foto della cucina" hidden>
-    <img id="diretta" alt="Video in diretta dalla cucina" hidden>
-    <div id="senzaFoto" class="vuota">Ancora nessuna foto</div>
-    <figcaption id="quando"></figcaption>
-  </figure>
-
-  <div class="azioni">
-    <button id="guarda" class="pieno">Guarda adesso</button>
-    <button id="video">Video in diretta</button>
-    <button id="riprendi" hidden>Riprendi</button>
-    <select id="pausa" aria-label="Metti in pausa">
-      <option value="">Pausa…</option>
-      <option value="30">30 minuti</option>
-      <option value="60">1 ora</option>
-      <option value="180">3 ore</option>
-    </select>
-  </div>
-
-  </div>
-  <div class="colonna">
-  <dl>
-    <div><dt id="personaT">Ultima persona vista</dt><dd id="persona">–</dd></div>
-    <div><dt>Presenza oggi</dt><dd id="presenza">–</dd></div>
-    <div><dt>Ultimo controllo</dt><dd id="controllo">–</dd></div>
-    <div><dt>Foto guardate dall’AI oggi</dt><dd id="oggi">–</dd></div>
-  </dl>
-
-  <section>
-    <h2>Cosa è successo</h2>
-    <ol id="eventi"></ol>
-    <nav id="pagine" class="pagine" aria-label="Pagine della cronologia" hidden>
-      <button id="recenti">Più recenti</button><span id="pagina" role="status"></span><button id="vecchi">Più vecchi</button>
-    </nav>
-  </section>
-
-  <details id="archivio">
-    <summary>Archivio foto</summary>
-    <p id="spazio" class="nota"></p>
-    <label class="riga">Mostra
-      <select id="quali"><option value="">Tutte</option><option value="persone">Con persone</option><option value="imp">Con un avviso</option></select></label>
-    <div id="griglia" class="griglia"></div>
-    <div class="azioni"><button id="altre" hidden>Mostra altre</button></div>
-  </details>
-
-  <details>
-    <summary>Impostazioni</summary>
-    <label class="riga">Avvisami quando entra qualcuno
-      <select id="cfgEntra"><option value="no">Mai</option><option value="sempre">Sempre</option><option value="notte">Di notte (22–7)</option></select></label>
-    <label class="riga">Avvisami se non vedo nessuno per
-      <select id="cfgNessuno"><option value="0">Mai</option><option value="3">3 ore</option><option value="6">6 ore</option><option value="12">12 ore</option><option value="24">24 ore</option></select></label>
-    <label class="riga">Avvisami se vedo una persona a terra
-      <input id="cfgTerra" type="checkbox"></label>
-    <p class="nota">Se vede fumo o fuoco avvisa sempre.</p>
-    <label>Foto al giorno per i cambiamenti: <output id="outMassimo"></output>
-      <input id="cfgMassimo" type="range" min="50" max="1500" step="50"></label>
-    <p class="nota">Oltre questo numero restano i controlli fissi: ogni 10 minuti, ogni 2 se c’è qualcuno.</p>
-    <label class="riga">Conserva le foto, spazio massimo
-      <select id="cfgSpazio"><option value="0">Non conservare</option><option value="50">50 MB</option><option value="200">200 MB</option><option value="500">500 MB</option></select></label>
-    <p class="nota">Quando lo spazio finisce si cancellano le più vecchie; quelle con un avviso restano più a lungo. Dopo 30 giorni si cancellano tutte.</p>
-    <div class="azioni"><button id="svuota">Cancella tutto l’archivio</button></div>
-  </details>
-
-  <details>
-    <summary>Avvisi su Telegram</summary>
-    <p id="persone" class="nota"></p>
-    <div class="azioni"><button id="invito">Crea link di invito</button><button id="prova">Manda una prova</button></div>
-    <p id="link"></p>
-  </details>
-
-  <details id="scheda">
-    <summary>Scheda</summary>
-    <p id="programma" class="nota"></p>
-    <div class="azioni"><button id="usb">Collega con il cavo USB</button><button id="ble">Collega via Bluetooth</button></div>
-    <p id="spiegaCavo" class="nota">Servono solo per installare gli aggiornamenti quando la scheda non è collegata a Internet.</p>
-    <div class="azioni"><button id="installa">Installa il programma sulla scheda</button></div>
-    <div id="base" hidden>
-      <p class="nota">C’è un aggiornamento del programma di base: tiene meglio il collegamento quando il Wi-Fi è debole.</p>
-      <div class="azioni"><button id="aggiornaBase">Aggiorna il programma di base</button></div>
-    </div>
-    <progress id="avanza" max="100" value="0" hidden></progress>
-    <p class="nota">Metti la scheda in alto, ferma, in modo che si vedano la porta e chi sta in cucina, senza una luce puntata contro. Il powerbank deve restare acceso da solo: se in «Cosa è successo» compare spesso «era mancata la corrente», cambia powerbank o cavo, oppure usa un caricatore a muro.</p>
-    <div class="azioni"><button id="mostraQr">Usa su un altro telefono</button><button id="cambiaCodice">Cambia scheda</button></div>
-    <div id="qr" hidden>
-      <p>Inquadra questo codice con la fotocamera dell’altro telefono e apri il link.</p>
-      <img id="qrImg" alt="Codice QR per collegare un altro dispositivo">
-      <p class="nota">Chi ha il codice vede la telecamera: mostralo solo a chi vuoi tu.</p>
-      <div class="azioni"><button id="copiaCodice">Copia il codice</button></div>
-    </div>
-    <p><a href="../#/scheda">Wi-Fi e collegamento Internet della scheda (ESP32 Lab)</a></p>
-  </details>
-
-  <p class="nota avviso">È un aiuto in più: può sbagliare e al buio vede poco. Non sostituisce il rilevatore di gas e quello di fumo.</p>
-  </div>
-</main>
-
-<main id="primo" hidden>
-  <h2>Collega la scheda</h2>
-  <p>Sul dispositivo dove l’app funziona già, apri «Scheda» e premi «Usa su un altro telefono»: poi inquadra il codice QR con la fotocamera di questo telefono.</p>
-  <p>Oppure premi lì «Copia il codice» e incollalo qui.</p>
-  <p class="nota">Prima volta? Attiva Internet sulla scheda dalla <a href="../#/scheda">pagina Scheda di ESP32 Lab</a> e torna qui.</p>
-  <form id="formCodice">
-    <label>Codice di accoppiamento <input id="codice" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-    <button class="pieno">Collega</button>
-    <button type="button" id="annulla" hidden>Annulla</button>
-  </form>
-</main>
-
-<dialog id="grande" aria-label="Foto dell’archivio">
-  <img id="grandeFoto" alt="">
-  <p><strong id="grandeOra"></strong> <span id="grandeTesto"></span></p>
-  <div class="azioni">
-    <button id="prima">Precedente</button><button id="dopo">Successiva</button>
-    <a id="scarica" class="bottone">Scarica</a><button id="cancella">Cancella</button>
-    <button id="chiudi" class="pieno">Chiudi</button>
-  </div>
-</dialog>
-
-<div id="messaggio" role="alert" hidden></div>
-<script type="module" src="app.js"></script>
+<p>Occhio in cucina ha un indirizzo nuovo: <a id="nuova" href="https://occhio-cucina.pl-pssnt.workers.dev/">apri la nuova app</a>.</p>
+<script>
+// porta con se' il codice della scheda: dopo «#» non arriva a nessun server
+var n = null;
+['lab:net', 'cucina:net'].forEach(function (k) { try { n = JSON.parse(localStorage.getItem(k)) || n; } catch (e) { /* */ } });
+var a = document.getElementById('nuova');
+if (/^#codice=/.test(location.hash)) a.href += location.hash;
+else if (n && n.dev && n.key) a.href += '#codice=' + n.dev + ':' + n.key;
+location.replace(a.href);
+</script>
 </body>
 </html>
