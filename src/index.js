@@ -600,6 +600,8 @@ export class Relay extends DurableObject {
   }
 
   cucinaVideoOrdine(st, cfg, tranne) {
+    if (this.fv) console.log(JSON.stringify({ ev: 'video', fotogrammi: this.fv.n, kB: Math.round(this.fv.byte / 1000), secondi: Math.round((Date.now() - this.fv.da) / 1000) }));
+    this.fv = null;
     const fino = Math.max(0, ...this.spettatori(tranne).map((ws) => ws.deserializeAttachment().video));
     this.cucinaManda(st, cfg, { video: fino ? Math.ceil((fino - Date.now()) / 1000) : 0 });
   }
@@ -716,6 +718,18 @@ export class Relay extends DurableObject {
     return this.ctx.getWebSockets('board').filter((ws) => ws.readyState === 1);
   }
 
+  // nel registro di Cloudflare: perche' la scheda e' caduta, segnale, memoria, errori del video (niente rete, IP o MAC)
+  diario(msg) {
+    if (!/"(info|netlog|log)"/.test(msg)) return;
+    for (const riga of msg.split('\n')) {
+      let m;
+      try { m = JSON.parse(riga); } catch (e) { continue; }
+      if (m.t === 'info') console.log(JSON.stringify({ ev: 'scheda_info', ver: m.ver, app: m.id, mem: m.mem, rssi: m.rssi, diario: m.netlog }));
+      else if (m.t === 'netlog') console.log(JSON.stringify({ ev: 'scheda_diario', v: m.v }));
+      else if (m.t === 'log' && /^(Video|Foto non|Analisi non|Errore)/.test(String(m.m ?? m.v ?? ''))) console.log(JSON.stringify({ ev: 'scheda_log', v: String(m.m ?? m.v).slice(0, 300) }));
+    }
+  }
+
   toApps(s) {
     for (const ws of this.ctx.getWebSockets('app')) { try { ws.send(s); } catch (e) { /* */ } }
   }
@@ -727,6 +741,8 @@ export class Relay extends DurableObject {
       if (typeof msg !== 'string') {                 // foto JPEG inviata dalla scheda
         if (msg.byteLength > 1500000) return;
         if (new Uint8Array(msg, 0, 1)[0] === 0x56) {   // «V»: fotogramma del video
+          this.fv = this.fv || { n: 0, byte: 0, da: Date.now() };
+          this.fv.n++; this.fv.byte += msg.byteLength;
           for (const a of this.spettatori()) { try { a.send(msg); } catch (e) { /* */ } }
           return;
         }
@@ -751,6 +767,7 @@ export class Relay extends DurableObject {
         if (m.t === 'cucina') { await this.cucinaCiao(m.avvio, Number(m.ver) || 1); return; }
       }
       this.toApps(msg);
+      this.diario(msg);
       if (msg.includes('notify') || msg.includes('"riepilogo"') || msg.includes('"veglia"')) {
         for (const riga of msg.split('\n')) {
           try {
