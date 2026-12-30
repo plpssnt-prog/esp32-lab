@@ -11,7 +11,7 @@ from machine import Pin
 import machine
 import asyncio, time
 
-VER = 8                  # versione del programma: l'app avvisa quando ce n'e' una nuova (app.js: VER)
+VER = 9                  # versione del programma: l'app avvisa quando ce n'e' una nuova (app.js: VER)
 OGNI = 4                 # secondi tra due scatti di confronto: pochi, per non perdere chi passa in fretta
 PAUSA_AI = 30            # secondi minimi tra due analisi per «e' cambiato qualcosa»
 QUALITA = 55             # JPEG delle foto: piu' bassa = piu' leggera da spedire (all'AI basta)
@@ -70,6 +70,15 @@ def diverse(a, b, soglie):
     if abs(d) > 25:
         return None                      # ...a meno che non sia tanta (luce accesa o spenta)
     return [i for i in range(n) if abs(b[i] - a[i] - d) > soglie[i]]
+
+
+def quali(a, b, caselle, soglie):
+    """Per il registro, quando ne cambiano poche: casella (riga*20+colonna), differenza e soglia. Serve a
+    capire che cosa fa partire le foto a cucina vuota."""
+    if a is None or not caselle or len(caselle) > 25:
+        return ''
+    d = (sum(b) - sum(a)) // len(b)
+    return ' luce%+d ' % d + ' '.join('%d%+d/%d' % (i, b[i] - a[i] - d, soglie[i]) for i in caselle)
 
 
 def impara(soglie, caselle, persone):
@@ -268,14 +277,15 @@ async def main(lab):
             led.value(1)
             img = occhio.jpeg(img)
             peso = len(img)
+            nota = quali(impronta, nuova, caselle, soglie)
             lab.foto(img)
             img = None
             lab.net_q.append((1, b'{"t":"vedi","modo":"cucina"}'))
             inizio = ultima = ms()
             while not S['fatto'] and lab.ws_ok and passati(inizio) < ATTESA_AI:
                 if peso and not lab.net_q:   # partita: annoto quanto ci ha messo (finisce nel registro del ponte)
-                    lab.log('Invio: %d kB in %.1f s, caselle %s' % (peso // 1000, time.ticks_diff(ms(), inizio) / 1000,
-                                                                  '-' if caselle is None else len(caselle)))
+                    lab.log('Invio: %d kB in %.1f s, caselle %s%s' % (peso // 1000, time.ticks_diff(ms(), inizio) / 1000,
+                                                                  '-' if caselle is None else len(caselle), nota))
                     peso = 0
                 await aspetta(100)
             led.value(1 if S['video'] is not None else 0)

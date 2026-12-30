@@ -102,12 +102,14 @@ class Lab:
         self.ble = Ble()
         self.h, self.analisi, self.ciao, self.inviati = {}, [], [], []
         self.video, self.ping, self.rete = [], 0, 300
+        self.registro = []
         self.ws_ok, self.rotta = True, False
         self.ordini = {'sempre': 600, 'risparmia': False, 'pausa': 0}
         self.net_q = Coda(self)
     def _frame(self, d, op=1): return b'normale' + d
     def on(self, n, f): self.h[n] = f
-    def log(self, *a): pass
+    def log(self, *a): self.registro.append(' '.join(str(x) for x in a))
+
     def foto(self, j): pass
     def send(self, k, v): self.inviati.append((k, v))
 
@@ -173,7 +175,7 @@ class Prove(unittest.TestCase):
 
     def test_si_ripresenta_dopo_una_caduta(self):
         l = gira({50: lambda l: setattr(l, 'ws_ok', False), 60: lambda l: setattr(l, 'ws_ok', True)}, 100)
-        self.assertEqual(l.ciao, [b'{"t":"cucina","ver":8,"avvio":"corrente"}', b'{"t":"cucina","ver":8}'])
+        self.assertEqual(l.ciao, [b'{"t":"cucina","ver":9,"avvio":"corrente"}', b'{"t":"cucina","ver":9}'])
 
     def test_motivo_della_partenza(self):
         ora[0] = 5000
@@ -229,6 +231,12 @@ class Prove(unittest.TestCase):
         l.ordini['persone'] = 0
         gira({100: lambda l: setattr(Cam, 'spostata', True), 200: lambda l: setattr(Cam, 'tenda', 22)}, 300, l)
         self.assertTrue([t for t in l.analisi if 200 <= t < 300])
+
+    def test_registro_dice_quali_caselle(self):
+        l = gira({20: lambda l: setattr(Cam, 'tenda', 22)}, 300)
+        righe = [r for r in l.registro if ' luce' in r]
+        self.assertRegex(righe[0], r'caselle 10 luce[+-]\d+ (\d+[+-]\d+/14 ?){10}$')
+        self.assertLess(max(map(len, l.registro)), 300)
 
     def test_clock_lento(self):
         Cam.clock.clear()
