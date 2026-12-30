@@ -57,3 +57,12 @@ progress{width:100%;accent-color:var(--forte)}
 .nota{font-size:.9rem;color:var(--tenue)}
 a{color:var(--forte);overflow-wrap:anywhere}
 #messaggio{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:608px;margin:0 auto;background:#2b2622;color:#fff;border-radius:12px;padding:14px 16px}
+.colonna{display:flex;flex-direction:column;gap:16px;min-width:0}
+@media (min-width:900px){
+  header:has(+#vista:not([hidden])),#vista{max-width:1120px}
+  #vista{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px;align-items:start}
+  .guardo{position:sticky;top:16px}
+  .guardo button,.guardo select{padding:0 8px;font-size:1rem}
+  /* tutto in vista anche su uno schermo basso: l'immagine si restringe, senza tagli */
+  .guardo figure{width:100%;max-width:max(300px,calc((100vh - 300px)*4/3))}
+}

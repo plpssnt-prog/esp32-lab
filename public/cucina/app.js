@@ -71,9 +71,8 @@ function disegna() {
   if (s.imgts && s.imgts !== imgts) {
     imgts = s.imgts;
     $('foto').src = indirizzo('img', '&ts=' + imgts);
-    $('foto').hidden = false;
-    $('senzaFoto').hidden = true;
   }
+  riquadro();
   $('video').disabled = muta || pausa;
   if (video.fino && (muta || pausa)) videoSpento();
   if (!video.fino) $('quando').textContent = s.imgts ? 'Foto: ' + fa(s.imgts) : '';
@@ -155,15 +154,21 @@ for (const c of [conn, vicina]) c.addEventListener('progress', (e) => { $('avanz
 // ---------------------------------------------------------------- video in diretta
 const video = { fino: 0, ultimo: 0, n: 0, url: '', ws: null };
 
+// nel riquadro c'e' una cosa sola: il video se sta arrivando, altrimenti l'ultima foto
+function riquadro() {
+  const diretta = !!(video.fino && video.n);
+  $('diretta').hidden = !diretta;
+  $('foto').hidden = diretta || !imgts;
+  $('senzaFoto').hidden = diretta || !!imgts;
+}
+
 function videoSpento(perche) {
   const era = video.fino;
   video.fino = 0;
   clearInterval(video.t);
-  $('diretta').hidden = true;
   $('diretta').removeAttribute('src');
   URL.revokeObjectURL(video.url);
-  $('foto').hidden = !imgts;
-  $('senzaFoto').hidden = !!imgts;
+  riquadro();
   $('video').textContent = 'Video in diretta';
   if (era && perche) messaggio(perche);
 }
@@ -191,7 +196,7 @@ function fotogramma(e) {
   $('diretta').src = video.url;
   if (vecchia) setTimeout(() => URL.revokeObjectURL(vecchia), 1000);
   video.ultimo = Date.now();
-  if (!video.n++) { $('diretta').hidden = false; $('foto').hidden = true; $('senzaFoto').hidden = true; videoGiro(); }
+  if (!video.n++) { riquadro(); videoGiro(); }
 }
 
 conn.addEventListener('msg', (e) => {
