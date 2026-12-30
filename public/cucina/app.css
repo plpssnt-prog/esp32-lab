@@ -54,6 +54,8 @@ input[type=checkbox]{width:26px;height:26px;flex:none;accent-color:var(--forte)}
 input[type=range]{width:100%;height:34px;accent-color:var(--forte)}
 form{display:flex;flex-direction:column;gap:12px}form input{width:100%;margin-top:4px}form button{flex:none}
 progress{width:100%;accent-color:var(--forte)}
+#qr{display:flex;flex-direction:column;gap:10px}
+#qrImg{width:min(280px,100%);image-rendering:pixelated;border-radius:10px;align-self:center}
 .nota{font-size:.9rem;color:var(--tenue)}
 a{color:var(--forte);overflow-wrap:anywhere}
 #messaggio{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:608px;margin:0 auto;background:#2b2622;color:#fff;border-radius:12px;padding:14px 16px}

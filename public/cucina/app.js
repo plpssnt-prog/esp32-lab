@@ -1,5 +1,6 @@
-// Occhio in cucina: app separata da ESP32 Lab, ma con lo stesso ponte Internet, lo stesso codice
-// della scheda (localStorage «lab:net») e gli stessi avvisi Telegram.
+// Occhio in cucina: app separata da ESP32 Lab, ma con lo stesso ponte Internet e gli stessi avvisi
+// Telegram. Il codice della scheda e' in localStorage «cucina:net»; se manca vale quello di ESP32 Lab
+// («lab:net»), che puo' anche essere di un'altra scheda.
 import { Conn, support } from '../js/conn.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14,7 +15,30 @@ let stato = null;
 let scarto = 0;                 // differenza tra l'orologio del ponte e quello del telefono
 let imgts = 0;
 
-try { net = JSON.parse(localStorage.getItem('lab:net')); } catch (e) { /* */ }
+for (const k of ['lab:net', 'cucina:net']) try { net = JSON.parse(localStorage.getItem(k)) || net; } catch (e) { /* */ }
+
+// «dev:chiave», anche dentro il link del codice QR
+function leggiCodice(testo) {
+  const m = String(testo).trim().toLowerCase().match(/(?:^|codice=)([0-9a-f]{8,64})[:\s-]+([0-9a-f]{32,64})$/);
+  return m && { dev: m[1], key: m[2] };
+}
+function salvaCodice(n) {
+  localStorage.setItem('cucina:net', JSON.stringify(n));
+  if (!localStorage.getItem('lab:net')) localStorage.setItem('lab:net', JSON.stringify(n));
+}
+// aperta dal codice QR di un altro dispositivo: il codice sta dopo «#», quindi non arriva mai al server
+function daLink() {
+  if (!location.hash.startsWith('#codice=')) return false;
+  const n = leggiCodice(location.hash);
+  history.replaceState(null, '', location.pathname);
+  if (!n || (net && n.dev === net.dev && n.key === net.key)) return false;
+  if (net && !confirm('Questo dispositivo segue un’altra scheda. Passare alla scheda del codice QR?')) return false;
+  salvaCodice(n);
+  net = n;
+  return true;
+}
+daLink();
+window.addEventListener('hashchange', () => { if (daLink()) location.reload(); });
 
 function messaggio(testo) {
   $('messaggio').textContent = testo;
@@ -62,7 +86,7 @@ function disegna() {
   const pausa = s.pausaFino > 0;
   $('stato').className = 'stato ' + (muta ? 'attenzione' : s.riassunto.livello);
   $('frase').textContent = muta ? 'La scheda è scollegata: cucina non controllata' : pausa ? 'In pausa fino alle ' + ore(s.pausaFino) : s.riassunto.testo;
-  $('scena').textContent = muta ? (s.ts ? 'Ultimo controllo: ' + fa(s.ts) + '. Powerbank scarico o Wi-Fi assente?' : 'Accendi la scheda e installa il programma dalla sezione «Scheda».')
+  $('scena').textContent = muta ? (s.ts ? 'Ultimo controllo: ' + fa(s.ts) + '. Powerbank scarico o Wi-Fi assente?' : 'Se su un altro dispositivo funziona, qui c’è il codice di un’altra scheda: cambialo dalla sezione «Scheda». Altrimenti accendi la scheda e installa il programma.')
     : pausa ? 'La telecamera non scatta foto.' : s.visto ? s.visto.scena : '';
 
   $('personaT').textContent = s.dentro ? 'Qualcuno in cucina dalle' : 'Ultima persona vista';
@@ -365,12 +389,25 @@ azione('installa', async () => {
 
 $('formCodice').addEventListener('submit', (e) => {
   e.preventDefault();
-  const m = $('codice').value.trim().toLowerCase().match(/^([0-9a-f]{8,64})[:\s-]+([0-9a-f]{32,64})$/);
-  if (!m) { messaggio('Codice non valido: deve essere quello copiato da ESP32 Lab.'); return; }
-  net = { dev: m[1], key: m[2] };
-  localStorage.setItem('lab:net', JSON.stringify(net));
-  avvia();
+  const n = leggiCodice($('codice').value);
+  if (!n) { messaggio('Codice non valido: copialo dall’altro dispositivo, sezione «Scheda».'); return; }
+  salvaCodice(n);
+  location.reload();
 });
+
+azione('mostraQr', async () => {
+  if (!$('qr').hidden) { $('qr').hidden = true; $('mostraQr').textContent = 'Usa su un altro telefono'; return; }
+  const { default: qrcode } = await import('./qr.js');
+  const q = qrcode(0, 'M');
+  q.addData(`${location.origin}${location.pathname}#codice=${net.dev}:${net.key}`);
+  q.make();
+  $('qrImg').src = q.createDataURL(6, 24);
+  $('qr').hidden = false;
+  $('mostraQr').textContent = 'Nascondi il codice QR';
+});
+azione('copiaCodice', async () => { await navigator.clipboard.writeText(net.dev + ':' + net.key); messaggio('Codice copiato.'); });
+azione('cambiaCodice', () => { $('vista').hidden = true; $('primo').hidden = false; $('annulla').hidden = false; $('codice').focus(); });
+$('annulla').addEventListener('click', () => { $('vista').hidden = false; $('primo').hidden = true; });
 
 function avvia() {
   $('vista').hidden = !net;

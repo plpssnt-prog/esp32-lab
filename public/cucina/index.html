@@ -104,6 +104,13 @@
     </div>
     <progress id="avanza" max="100" value="0" hidden></progress>
     <p class="nota">Metti la scheda in alto, ferma, in modo che si vedano la porta e chi sta in cucina, senza una luce puntata contro. Il powerbank deve restare acceso da solo: se in «Cosa è successo» compare spesso «era mancata la corrente», cambia powerbank o cavo, oppure usa un caricatore a muro.</p>
+    <div class="azioni"><button id="mostraQr">Usa su un altro telefono</button><button id="cambiaCodice">Cambia scheda</button></div>
+    <div id="qr" hidden>
+      <p>Inquadra questo codice con la fotocamera dell’altro telefono e apri il link.</p>
+      <img id="qrImg" alt="Codice QR per collegare un altro dispositivo">
+      <p class="nota">Chi ha il codice vede la telecamera: mostralo solo a chi vuoi tu.</p>
+      <div class="azioni"><button id="copiaCodice">Copia il codice</button></div>
+    </div>
     <p><a href="../#/scheda">Wi-Fi e collegamento Internet della scheda (ESP32 Lab)</a></p>
   </details>
 
@@ -113,11 +120,13 @@
 
 <main id="primo" hidden>
   <h2>Collega la scheda</h2>
-  <p>Su questo telefono manca il codice della scheda. Se usi già ESP32 Lab qui, attiva Internet nella <a href="../#/scheda">pagina Scheda</a> e torna in questa app.</p>
-  <p>Altrimenti copia il codice da un telefono già collegato (Scheda › 4 · Internet › «Copia il mio codice») e incollalo qui.</p>
+  <p>Sul dispositivo dove l’app funziona già, apri «Scheda» e premi «Usa su un altro telefono»: poi inquadra il codice QR con la fotocamera di questo telefono.</p>
+  <p>Oppure premi lì «Copia il codice» e incollalo qui.</p>
+  <p class="nota">Prima volta? Attiva Internet sulla scheda dalla <a href="../#/scheda">pagina Scheda di ESP32 Lab</a> e torna qui.</p>
   <form id="formCodice">
     <label>Codice di accoppiamento <input id="codice" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
     <button class="pieno">Collega</button>
+    <button type="button" id="annulla" hidden>Annulla</button>
   </form>
 </main>
 
