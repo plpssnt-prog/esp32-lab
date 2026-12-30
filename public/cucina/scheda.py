@@ -8,12 +8,14 @@
 # La scheda resta sempre sveglia: molti powerbank si spengono se il consumo e' troppo basso.
 from camera import Camera, PixelFormat, FrameSize
 from machine import Pin
+import machine
 import asyncio, time
 
-VER = 2                  # versione del programma: l'app avvisa quando ce n'e' una nuova (app.js: VER)
+VER = 3                  # versione del programma: l'app avvisa quando ce n'e' una nuova (app.js: VER)
 OGNI = 10                # secondi tra due scatti di confronto
 PAUSA_AI = 30            # secondi minimi tra due analisi per «e' cambiato qualcosa»
-ATTESA_AI = 60           # secondi massimi di attesa della risposta
+QUALITA = 55             # JPEG delle foto: piu' bassa = piu' leggera da spedire (all'AI basta)
+ATTESA_AI = 120          # secondi massimi di attesa della risposta
 COL, RIG = 20, 15        # griglia di confronto della luminosita'
 SOGLIA = 14              # differenza (0-255) perche' una casella conti come cambiata
 CASELLE = 6              # caselle cambiate su 300 perche' la scena conti come cambiata
@@ -72,12 +74,12 @@ class Occhio:
     def __init__(self, lab):
         self.enc = self.enc_video = None
         try:
-            self.cam = Camera(pixel_format=PixelFormat.JPEG, frame_size=FrameSize.VGA, jpeg_quality=80, fb_count=2)
+            self.cam = Camera(pixel_format=PixelFormat.JPEG, frame_size=FrameSize.VGA, jpeg_quality=QUALITA, fb_count=2)
         except OSError:
             import jpeg
             self.cam = Camera(pixel_format=PixelFormat.YUV422, frame_size=FrameSize.VGA, fb_count=1)
             self.w, self.h = self.cam.get_pixel_width(), self.cam.get_pixel_height()
-            self.enc = jpeg.Encoder(width=self.w, height=self.h, pixel_format='YCbYCr', quality=80)
+            self.enc = jpeg.Encoder(width=self.w, height=self.h, pixel_format='YCbYCr', quality=QUALITA)
         lab.log('Sensore:', self.cam.get_sensor_name())
 
     def guarda(self):
@@ -105,7 +107,15 @@ class Occhio:
         self.cam.deinit()
 
 
+def partenza():
+    """Perche' il programma parte adesso: corrente (mancata o ceduta), riavvio, oppure programma (caricato ora)."""
+    if time.ticks_ms() > 60000:          # la scheda era gia' accesa
+        return 'programma'
+    return 'corrente' if machine.reset_cause() == machine.PWRON_RESET else 'riavvio'
+
+
 async def main(lab):
+    causa = partenza()
     led = Pin(2, Pin.OUT, value=0)
     ms = time.ticks_ms
     passati = lambda t: time.ticks_diff(ms(), t) // 1000      # secondi da t
@@ -169,7 +179,7 @@ async def main(lab):
                 continue
             if not collegata:            # accensione o ricollegamento: chiedo gli ordini al ponte
                 collegata = True
-                lab.net_q.append((1, ('{"t":"cucina","ver":%d%s}' % (VER, ',"avvio":true' if avvio else '')).encode()))
+                lab.net_q.append((1, ('{"t":"cucina","ver":%d%s}' % (VER, ',"avvio":"%s"' % causa if avvio else '')).encode()))
                 avvio = False
                 await asyncio.sleep(2)
                 t = time.ticks_add(ms(), -OGNI * 1000)
@@ -189,7 +199,6 @@ async def main(lab):
                 guasti += 1
                 lab.log('Foto non riuscita:', e)
                 if guasti >= 5:          # fotocamera bloccata: di solito basta riavviare
-                    import machine
                     machine.reset()
                 await asyncio.sleep(2)
                 continue

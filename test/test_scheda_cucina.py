@@ -1,6 +1,7 @@
 """Prova public/cucina/scheda.py sul PC con fotocamera, orologio e ponte finti: python3 test/test_scheda_cucina.py"""
 import asyncio, importlib.util, os, sys, time, types, unittest
 
+causa = [1]
 ora = [0]                                  # millisecondi finti
 
 
@@ -40,7 +41,7 @@ class Led:
 
 
 modulo('camera', Camera=Cam, PixelFormat=types.SimpleNamespace(JPEG='JPEG', YUV422='YUV'), FrameSize=types.SimpleNamespace(VGA=1))
-modulo('machine', Pin=Led)
+modulo('machine', Pin=Led, PWRON_RESET=1, reset_cause=lambda: causa[0])
 modulo('jpeg', Encoder=Enc)
 time.ticks_ms = lambda: ora[0]
 time.ticks_add = lambda a, b: a + b
@@ -149,7 +150,16 @@ class Prove(unittest.TestCase):
 
     def test_si_ripresenta_dopo_una_caduta(self):
         l = gira({50: lambda l: setattr(l, 'ws_ok', False), 60: lambda l: setattr(l, 'ws_ok', True)}, 100)
-        self.assertEqual(l.ciao, [b'{"t":"cucina","ver":2,"avvio":true}', b'{"t":"cucina","ver":2}'])
+        self.assertEqual(l.ciao, [b'{"t":"cucina","ver":3,"avvio":"corrente"}', b'{"t":"cucina","ver":3}'])
+
+    def test_motivo_della_partenza(self):
+        ora[0] = 5000
+        self.assertEqual(scheda.partenza(), 'corrente')
+        causa[0] = 5
+        self.assertEqual(scheda.partenza(), 'riavvio')
+        ora[0] = 90000
+        self.assertEqual(scheda.partenza(), 'programma')
+        causa[0] = 1
 
     def test_video(self):
         l = gira({50: lambda l: l.h['cucina']({'video': 60}), 70: lambda l: setattr(Cam, 'macchia', True)}, 300)

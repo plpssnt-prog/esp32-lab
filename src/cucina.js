@@ -9,6 +9,7 @@ export const GIORNI_FOTO = 30;
 export const VIDEO = 300;                 // secondi di video in diretta, poi si spegne da solo
 export const SEMPRE = 600;              // secondi: una foto all'AI anche se non cambia niente
 export const SEMPRE_ACCESO = 120;       // ... mentre il fornello risulta acceso
+export const PARTENZE = { corrente: 'Scheda riaccesa: era mancata la corrente', riavvio: 'Scheda riavviata', programma: 'Programma avviato' };
 export const VEGLIA = 15;               // minuti di silenzio prima dell'avviso «non si fa sentire»
 const RIPETI_FORNELLO = 15 * 60000;
 const RIPETI_PERICOLO = 5 * 60000;

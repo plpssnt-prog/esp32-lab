@@ -623,7 +623,7 @@ export class Relay extends DurableObject {
     const d = await this.cucinaLeggi();
     d.st.ver = ver;
     await this.ctx.storage.put('veglia', cucina.VEGLIA);
-    await this.cucinaScrivi(d, avvio ? ['Scheda accesa'] : []);
+    await this.cucinaScrivi(d, avvio ? [Object.hasOwn(cucina.PARTENZE, avvio) ? cucina.PARTENZE[avvio] : 'Scheda accesa'] : []);
     await this.contatto();
     this.cucinaManda(d.st, d.cfg);
   }
@@ -708,7 +708,7 @@ export class Relay extends DurableObject {
       const ping = this.ctx.getWebSocketAutoResponseTimestamp(ws);
       const att = ws.deserializeAttachment();
       const t = Math.max(ping ? ping.getTime() : 0, (att && att.t) || 0);
-      return !t || Date.now() - t < 90000;
+      return !t || Date.now() - t < 120000;
     });
   }
 
@@ -723,6 +723,7 @@ export class Relay extends DurableObject {
   async webSocketMessage(ws, msg) {
     const [role] = this.ctx.getTags(ws);
     if (role === 'board') {
+      ws.serializeAttachment({ t: Date.now() });     // si e' fatta sentire (vedi vive())
       if (typeof msg !== 'string') {                 // foto JPEG inviata dalla scheda
         if (msg.byteLength > 1500000) return;
         if (new Uint8Array(msg, 0, 1)[0] === 0x56) {   // «V»: fotogramma del video
@@ -747,7 +748,7 @@ export class Relay extends DurableObject {
       if (msg.includes('"cucina"')) {             // «Occhio in cucina» si presenta
         let m = {};
         try { m = JSON.parse(msg); } catch (e) { /* */ }
-        if (m.t === 'cucina') { await this.cucinaCiao(!!m.avvio, Number(m.ver) || 1); return; }
+        if (m.t === 'cucina') { await this.cucinaCiao(m.avvio, Number(m.ver) || 1); return; }
       }
       this.toApps(msg);
       if (msg.includes('notify') || msg.includes('"riepilogo"') || msg.includes('"veglia"')) {

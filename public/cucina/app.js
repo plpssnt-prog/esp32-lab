@@ -4,7 +4,8 @@ import { Conn } from '../js/conn.js';
 
 const $ = (id) => document.getElementById(id);
 const PROGETTO = { id: 'occhio_cucina', title: 'Occhio in cucina' };
-const VER = 2;                  // come VER in scheda.py
+const VER = 3;                  // come VER in scheda.py
+const BASE = '1.9.5';           // runtime (board/main.py) consigliato
 const conn = new Conn();
 let net = null;
 let stato = null;
@@ -107,11 +108,12 @@ function etichette() {
 function programma() {
   const i = conn.info;
   const vecchio = conn.state && conn.state.id === PROGETTO.id && stato && stato.ver < VER;
-  $('programma').textContent = !i ? 'La scheda non è collegata.' : vecchio ? 'C’è una versione nuova del programma: reinstallalo per avere il video in diretta.' : conn.state && conn.state.id === PROGETTO.id
+  $('programma').textContent = !i ? 'La scheda non è collegata.' : vecchio ? 'C’è una versione nuova del programma: reinstallalo.' : conn.state && conn.state.id === PROGETTO.id
     ? 'Il programma è installato' + (conn.state.run ? ' e funziona.' : ' ma è fermo: reinstallalo.')
     : `Sulla scheda ora c’è «${(conn.state && conn.state.app) || 'nessun progetto'}»: installando questo programma verrà sostituito.`;
   $('installa').disabled = !i || !i.cam;
   $('installa').textContent = conn.state && conn.state.id === PROGETTO.id ? 'Reinstalla il programma' : 'Installa il programma sulla scheda';
+  $('base').hidden = !(i && i.ver < BASE);
   if (i && !i.cam) $('programma').textContent = 'Questa scheda non ha la fotocamera nel firmware.';
 }
 
@@ -312,6 +314,13 @@ async function persone() {
   } catch (e) { /* */ }
 }
 
+azione('aggiornaBase', async () => {
+  const r = await fetch('../board/main.py', { cache: 'no-store' });
+  if (!r.ok) throw new Error('Non riesco a scaricare il programma di base');
+  $('avanza').hidden = false;
+  try { await conn.installRuntime(await r.text()); } finally { $('avanza').hidden = true; }
+  messaggio('Programma di base aggiornato: la scheda si riavvia e si ricollega tra circa un minuto.');
+});
 azione('installa', async () => {
   const r = await fetch('scheda.py', { cache: 'no-store' });
   if (!r.ok) throw new Error('Non riesco a scaricare il programma');

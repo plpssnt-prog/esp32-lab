@@ -7,7 +7,7 @@
 import sys, gc, os, json, time, machine, binascii
 import asyncio
 
-VER = '1.9.4'
+VER = '1.9.5'
 CFG = 'lab.json'
 NUS = '6E400001-B5A3-F393-E0A9-E50E24DCCA9E'
 NUS_TX = '6E400003-B5A3-F393-E0A9-E50E24DCCA9E'
@@ -716,26 +716,43 @@ class Lab:
             except Exception:
                 pass
 
+    @staticmethod
+    async def _spedisci(w, dati):
+        # a pezzi: con un segnale debole una foto puo' metterci anche piu' di un minuto, e va bene
+        # finche' avanza; se invece un pezzo resta fermo 40 s il collegamento e' morto
+        m = memoryview(dati)
+        for i in range(0, len(m), 4096):
+            w.write(bytes(m[i:i + 4096]))
+            await asyncio.wait_for(w.drain(), 40)
+
     async def _ws_mittente(self, w):
         t = time.ticks_ms()
-        while True:
-            while self.net_q:
-                op, d = self.net_q.pop(0)
-                w.write(self._frame(d, op))
-                await w.drain()
-            if time.ticks_diff(time.ticks_ms(), t) > 20000:
-                w.write(self._frame(b'{"t":"ping"}'))
-                await w.drain()
-                t = time.ticks_ms()
-            # il ponte risponde a ogni ping: se tace da 50 s il collegamento e' morto
-            # (router riavviato, Wi-Fi caduto...) e lo chiudo per ricollegarmi subito
-            if time.ticks_diff(time.ticks_ms(), self._rx_ms) > 50000:
-                self.log('Internet: nessuna risposta dal ponte, mi ricollego')
-                self._ws_morto = True
-                if self._lettore:
-                    self._lettore.cancel()      # sblocca la lettura ferma su un socket morto
-                return
-            await asyncio.sleep_ms(20)
+        aspetto = False                 # ping spedito, risposta non ancora arrivata
+        try:
+            while True:
+                while self.net_q:
+                    op, d = self.net_q.pop(0)
+                    await self._spedisci(w, self._frame(d, op))
+                da_ping = time.ticks_diff(time.ticks_ms(), t)
+                if aspetto and time.ticks_diff(self._rx_ms, t) >= 0:
+                    aspetto = False
+                # il ponte risponde a ogni ping: se tace da 50 s il collegamento e' morto
+                # (router riavviato, Wi-Fi caduto...) e lo chiudo per ricollegarmi subito.
+                # Si conta da quando il ping e' partito: il tempo passato a spedire una foto non c'entra
+                if aspetto and da_ping > 50000:
+                    raise OSError('nessuna risposta dal ponte')
+                if not aspetto and da_ping > 20000:
+                    t = time.ticks_ms()
+                    await self._spedisci(w, self._frame(b'{"t":"ping"}'))
+                    aspetto = True
+                await asyncio.sleep_ms(20)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            self._nlog('Collegamento muto (%r), mi ricollego' % (e,))
+            self._ws_morto = True
+            if self._lettore:
+                self._lettore.cancel()      # sblocca la lettura ferma su un socket morto
 
     async def loop(self):
         asyncio.create_task(self.usb_reader())
