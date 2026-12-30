@@ -321,6 +321,7 @@ export class Relay extends DurableObject {
       return json({ ok: true, scans: await this.scanIndice() });
     }
 
+    if (url.pathname === '/api/cucina/foto') return this.archivioLeggi(url.searchParams);
     if (url.pathname === '/api/cucina') {
       if (req.method === 'POST') return this.cucinaAzione(await req.json().catch(() => ({})));
       return json(await this.cucinaStato());
@@ -519,7 +520,88 @@ export class Relay extends DurableObject {
     return { ora, online: this.vive().length > 0, cfg, eventi, riassunto: cucina.riassunto(st, cfg, ora),
       visto: st.v || null, ts: st.ts || 0, persona: st.persona || 0, accesoDa: (st.vistoAcceso || 0) >= 2 ? st.accesoDa : 0,
       pausaFino: st.pausaFino > ora ? st.pausaFino : 0, oggi: st.giorno === giorno ? st.oggi : 0,
-      imgts: (await this.ctx.storage.get('imgts')) || 0 };
+      imgts: (await this.ctx.storage.get('imgts')) || 0, ver: st.ver || 0, archivio: await this.archivioConti() };
+  }
+
+  // ---- archivio delle foto analizzate (tabella SQLite; i totali a parte, per non rileggere tutto ogni volta)
+  archivioSql(q, ...v) {
+    if (!this.archivioPronto) {
+      this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS foto (ts INTEGER PRIMARY KEY, imp INTEGER, byte INTEGER, testo TEXT, img BLOB)');
+      this.ctx.storage.sql.exec('CREATE INDEX IF NOT EXISTS foto_imp ON foto (imp, ts)');
+      this.archivioPronto = true;
+    }
+    return this.ctx.storage.sql.exec(q, ...v).toArray();
+  }
+
+  async archivioConti() { return (await this.ctx.storage.get('fotoConti')) || { n: 0, byte: 0, imp: 0 }; }
+
+  archivioTogli(conti, righe) {
+    for (const r of righe) {
+      this.archivioSql('DELETE FROM foto WHERE ts = ?', r.ts);
+      conti.n--; conti.byte -= r.byte;
+      if (r.imp) conti.imp -= r.byte;
+    }
+  }
+
+  archivioMax(cfg) { return cfg.spazio * 1e6; }
+
+  // via le foto troppo vecchie, poi le piu' vecchie finche' si sta nello spazio: prima quelle normali,
+  // quelle importanti (con un avviso) solo se da sole occupano piu' di meta'
+  archivioSfoltisci(conti, cfg) {
+    this.archivioTogli(conti, this.archivioSql('SELECT ts, imp, byte FROM foto WHERE ts < ?', Date.now() - cucina.GIORNI_FOTO * 86400000));
+    const max = this.archivioMax(cfg);
+    while (max && conti.byte > max && conti.n > 0) {
+      const primaImp = conti.imp > max / 2 || conti.imp >= conti.byte ? 1 : 0;
+      const righe = this.archivioSql('SELECT ts, imp, byte FROM foto WHERE imp = ? ORDER BY ts LIMIT 1', primaImp);
+      if (!righe.length) break;
+      this.archivioTogli(conti, righe);
+    }
+  }
+
+  async archivioSalva(img, ts, testo, imp, cfg) {
+    if (!cfg.spazio) return;
+    const conti = await this.archivioConti();
+    if (this.archivioSql('SELECT ts FROM foto WHERE ts = ?', ts).length) return;
+    const byte = img.byteLength;
+    this.archivioSql('INSERT INTO foto (ts, imp, byte, testo, img) VALUES (?, ?, ?, ?, ?)', ts, imp ? 1 : 0, byte, testo, img);
+    conti.n++; conti.byte += byte;
+    if (imp) conti.imp += byte;
+    this.archivioSfoltisci(conti, cfg);
+    await this.ctx.storage.put('fotoConti', conti);
+  }
+
+  // ?ts= una foto (JPEG); altrimenti l'elenco, dalla piu' recente: ?prima=ts&imp=1
+  archivioLeggi(q) {
+    if (q.has('ts')) {
+      const [r] = this.archivioSql('SELECT img FROM foto WHERE ts = ?', Number(q.get('ts')) || 0);
+      if (!r) return json({ error: 'foto non trovata' }, 404);
+      return new Response(r.img, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
+    }
+    const prima = Number(q.get('prima')) || Number.MAX_SAFE_INTEGER;
+    const foto = q.get('imp') === '1'
+      ? this.archivioSql('SELECT ts, imp, testo FROM foto WHERE imp = 1 AND ts < ? ORDER BY ts DESC LIMIT 25', prima)
+      : this.archivioSql('SELECT ts, imp, testo FROM foto WHERE ts < ? ORDER BY ts DESC LIMIT 25', prima);
+    return json({ foto: foto.slice(0, 24), altre: foto.length > 24 });
+  }
+
+  // ---- video in diretta: la scheda manda fotogrammi (byte «V» + JPEG) che passano solo a chi guarda, senza salvarli
+  spettatori(tranne) {
+    return this.ctx.getWebSockets('app').filter((ws) => ws !== tranne && ws.readyState === 1 && ((ws.deserializeAttachment() || {}).video || 0) > Date.now());
+  }
+
+  async cucinaVideo(ws, acceso) {
+    const { st, cfg } = await this.cucinaLeggi();
+    const ora = Date.now();
+    const no = !acceso ? '' : !this.vive().length ? 'La scheda non è collegata' : st.pausaFino > ora ? 'La telecamera è in pausa' : '';
+    const fino = acceso && !no ? ora + cucina.VIDEO * 1000 : 0;
+    ws.serializeAttachment({ ...ws.deserializeAttachment(), video: fino });
+    ws.send(JSON.stringify({ t: 'video', secondi: fino ? cucina.VIDEO : 0, errore: no || undefined }));
+    if (!no) this.cucinaVideoOrdine(st, cfg);
+  }
+
+  cucinaVideoOrdine(st, cfg, tranne) {
+    const fino = Math.max(0, ...this.spettatori(tranne).map((ws) => ws.deserializeAttachment().video));
+    this.cucinaManda(st, cfg, { video: fino ? Math.ceil((fino - Date.now()) / 1000) : 0 });
   }
 
   // quello che la scheda deve sapere per decidere quando mandare una foto
@@ -537,8 +619,9 @@ export class Relay extends DurableObject {
   }
 
   // la scheda si presenta (accensione o ricollegamento)
-  async cucinaCiao(avvio) {
+  async cucinaCiao(avvio, ver) {
     const d = await this.cucinaLeggi();
+    d.st.ver = ver;
     await this.ctx.storage.put('veglia', cucina.VEGLIA);
     await this.cucinaScrivi(d, avvio ? ['Scheda accesa'] : []);
     await this.contatto();
@@ -569,6 +652,7 @@ export class Relay extends DurableObject {
     const giorno = new Date(ora).toISOString().slice(0, 10);
     r.st.oggi = (r.st.giorno === giorno ? r.st.oggi || 0 : 0) + 1;
     r.st.giorno = giorno;
+    if (v) await this.archivioSalva(img, ts, v.scena, r.avvisi.length || r.st.pericolo || v.insolito, d.cfg);
     await this.cucinaScrivi({ ...d, st: r.st }, r.eventi);
     rispondi(r.st, d.cfg, { fatto: true, guarda: !!r.conferma, ...(v ? {} : { errore }) });
     for (const a of r.avvisi) await this.notifica(a.titolo, a.testo, true, v ? 'ultima' : false);
@@ -586,7 +670,19 @@ export class Relay extends DurableObject {
       return json(await this.cucinaStato());
     }
     if (azione === 'cfg') {
-      await this.cucinaScrivi({ ...d, cfg: cucina.pulisciCfg(d.cfg, v) });
+      const cfg = cucina.pulisciCfg(d.cfg, v);
+      if (cfg.spazio !== d.cfg.spazio) {
+        const conti = await this.archivioConti();
+        this.archivioSfoltisci(conti, cfg);
+        await this.ctx.storage.put('fotoConti', conti);
+      }
+      await this.cucinaScrivi({ ...d, cfg });
+    } else if (azione === 'cancella') {              // v: l'ora di una foto, oppure «tutte»
+      const conti = await this.archivioConti();
+      if (v === 'tutte') { this.archivioSql('DELETE FROM foto'); Object.assign(conti, { n: 0, byte: 0, imp: 0 }); }
+      else this.archivioTogli(conti, this.archivioSql('SELECT ts, imp, byte FROM foto WHERE ts = ?', Number(v) || 0));
+      await this.ctx.storage.put('fotoConti', conti);
+      return json(await this.cucinaStato());
     } else if (azione === 'ci_sono') {
       await this.cucinaScrivi({ ...d, st: cucina.ciSono(d.st, ora) }, ['Qualcuno dice «ci sono io»']);
     } else if (azione === 'pausa') {
@@ -629,6 +725,10 @@ export class Relay extends DurableObject {
     if (role === 'board') {
       if (typeof msg !== 'string') {                 // foto JPEG inviata dalla scheda
         if (msg.byteLength > 1500000) return;
+        if (new Uint8Array(msg, 0, 1)[0] === 0x56) {   // «V»: fotogramma del video
+          for (const a of this.spettatori()) { try { a.send(msg); } catch (e) { /* */ } }
+          return;
+        }
         const ts = Date.now();
         await this.ctx.storage.put({ img: msg, imgts: ts });
         this.toApps(JSON.stringify({ t: 'img', ts }));
@@ -647,7 +747,7 @@ export class Relay extends DurableObject {
       if (msg.includes('"cucina"')) {             // «Occhio in cucina» si presenta
         let m = {};
         try { m = JSON.parse(msg); } catch (e) { /* */ }
-        if (m.t === 'cucina') { await this.cucinaCiao(!!m.avvio); return; }
+        if (m.t === 'cucina') { await this.cucinaCiao(!!m.avvio, Number(m.ver) || 1); return; }
       }
       this.toApps(msg);
       if (msg.includes('notify') || msg.includes('"riepilogo"') || msg.includes('"veglia"')) {
@@ -663,6 +763,11 @@ export class Relay extends DurableObject {
       return;
     }
     if (typeof msg !== 'string') return;
+    if (msg.includes('"video"')) {                // un'app accende o spegne il video in diretta
+      let m = {};
+      try { m = JSON.parse(msg); } catch (e) { /* */ }
+      if (m.t === 'video') { await this.cucinaVideo(ws, !!m.v); return; }
+    }
     const boards = this.boards();
     if (!boards.length) { ws.send('{"t":"net","board":false}'); return; }
     for (const b of boards) { try { b.send(msg); } catch (e) { /* */ } }
@@ -670,6 +775,10 @@ export class Relay extends DurableObject {
 
   async webSocketClose(ws, code) {
     const [role] = this.ctx.getTags(ws);
+    if (role === 'app' && ((ws.deserializeAttachment() || {}).video || 0) > Date.now()) {   // chi guardava ha chiuso l'app
+      const { st, cfg } = await this.cucinaLeggi();
+      this.cucinaVideoOrdine(st, cfg, ws);
+    }
     if (role === 'board') console.log(JSON.stringify({ ev: 'scheda_scollegata', codice: code }));
     try { ws.close(code === 1005 ? 1000 : code, 'chiuso'); } catch (e) { /* */ }
     if (role === 'board' && !this.boards().length) this.toApps('{"t":"net","board":false}');

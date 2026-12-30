@@ -4,17 +4,34 @@
 # Ogni 10 secondi la scheda scatta e confronta la foto con l'ultima analizzata, qui sulla scheda.
 # Manda la foto all'AI solo se e' cambiato qualcosa, o comunque ogni 10 minuti (2 con il fornello
 # acceso: lo decide il ponte). Regole, avvisi e impostazioni stanno nel ponte (src/cucina.js).
+# Video in diretta: quando qualcuno lo accende dall'app manda i fotogrammi al ponte, che non li salva.
 # La scheda resta sempre sveglia: molti powerbank si spengono se il consumo e' troppo basso.
 from camera import Camera, PixelFormat, FrameSize
 from machine import Pin
 import asyncio, time
 
+VER = 2                  # versione del programma: l'app avvisa quando ce n'e' una nuova (app.js: VER)
 OGNI = 10                # secondi tra due scatti di confronto
 PAUSA_AI = 30            # secondi minimi tra due analisi per «e' cambiato qualcosa»
 ATTESA_AI = 60           # secondi massimi di attesa della risposta
 COL, RIG = 20, 15        # griglia di confronto della luminosita'
 SOGLIA = 14              # differenza (0-255) perche' una casella conti come cambiata
 CASELLE = 6              # caselle cambiate su 300 perche' la scena conti come cambiata
+
+
+def pacchetto(dati, op=1, normale=None):
+    """Pacchetto WebSocket. Per le immagini usa la maschera 0,0,0,0: con una maschera a caso la scheda
+    dovrebbe ricalcolare ogni byte in Python, troppo lento per il video. Il collegamento e' gia' cifrato (TLS)."""
+    if op != 2:
+        return normale(dati, op)
+    n = len(dati)
+    if n < 126:
+        h = bytes((0x82, 0x80 | n))
+    elif n < 65536:
+        h = bytes((0x82, 0xFE, n >> 8, n & 255))
+    else:
+        h = bytes((0x82, 0xFF)) + n.to_bytes(8, 'big')
+    return h + b'\x00\x00\x00\x00' + dati
 
 
 def griglia(buf, w, h):
@@ -53,7 +70,7 @@ def cambiata(a, b):
 class Occhio:
     """Fotocamera: JPEG dal sensore se lo sa fare, altrimenti YUV e JPEG via software (GC0308)."""
     def __init__(self, lab):
-        self.enc = None
+        self.enc = self.enc_video = None
         try:
             self.cam = Camera(pixel_format=PixelFormat.JPEG, frame_size=FrameSize.VGA, jpeg_quality=80, fb_count=2)
         except OSError:
@@ -74,6 +91,16 @@ class Occhio:
     def jpeg(self, img):
         return bytes(self.enc.encode(img) if self.enc else img)
 
+    def fotogramma(self):
+        """Un fotogramma JPEG per il video (piu' compresso, cosi' viaggia prima)."""
+        img = self.cam.capture()
+        if not img:
+            return None
+        if self.enc and not self.enc_video:
+            import jpeg
+            self.enc_video = jpeg.Encoder(width=self.w, height=self.h, pixel_format='YCbYCr', quality=45)
+        return bytes(self.enc_video.encode(img) if self.enc else img)
+
     def chiudi(self):
         self.cam.deinit()
 
@@ -82,7 +109,8 @@ async def main(lab):
     led = Pin(2, Pin.OUT, value=0)
     ms = time.ticks_ms
     passati = lambda t: time.ticks_diff(ms(), t) // 1000      # secondi da t
-    S = {'sempre': 600, 'risparmia': False, 'pausa': None, 'guarda': True, 'fatto': False, 'errore': None}
+    S = {'sempre': 600, 'risparmia': False, 'pausa': None, 'guarda': True, 'fatto': False, 'errore': None,
+         'video': None, 'ping': 0}
 
     def ordini(v):
         S['sempre'] = v.get('sempre', 600)
@@ -91,15 +119,43 @@ async def main(lab):
         if S['pausa'] is not None and not p:
             S['guarda'] = True           # pausa finita dall'app: guardo subito
         S['pausa'] = time.ticks_add(ms(), p * 1000) if p else None
+        if 'video' in v:
+            S['ping'] = ms()
+            S['video'] = time.ticks_add(ms(), v['video'] * 1000) if v['video'] else None
+            led.value(1 if v['video'] else 0)
         if v.get('guarda'):
             S['guarda'] = True
         if v.get('fatto'):
             S['errore'] = v.get('errore')
             S['fatto'] = True
 
+    async def aspetta(quanto):
+        """Aspetta un momento; se il video e' acceso, intanto manda un fotogramma."""
+        if S['video'] is not None and (S['pausa'] is not None or not lab.ws_ok or time.ticks_diff(S['video'], ms()) <= 0):
+            S['video'] = None
+            led.value(0)
+        if S['video'] is None:
+            await asyncio.sleep_ms(quanto)
+            return
+        if not lab.net_q:                # il fotogramma di prima e' partito
+            if passati(S['ping']) >= 15:   # con la coda sempre piena il runtime non riesce a mandare il suo
+                S['ping'] = ms()
+                lab.net_q.append((1, b'{"t":"ping"}'))
+            try:
+                f = occhio.fotogramma()
+                if f:
+                    lab.net_q.append((2, b'V' + f))
+            except Exception as e:
+                lab.log('Video:', e)
+                S['video'] = None
+                led.value(0)
+        await asyncio.sleep_ms(40)
+
     lab.on('cucina', ordini)
     lab.on('foto', lambda v: S.update(guarda=True))           # /foto da Telegram
     occhio = Occhio(lab)
+    normale = lab._frame
+    lab._frame = lambda d, op=1: pacchetto(d, op, normale)
     impronta = None                      # l'ultima scena vista dall'AI
     ultima = ms()
     collegata = False
@@ -107,13 +163,13 @@ async def main(lab):
     guasti = 0
     try:
         while True:
-            await asyncio.sleep_ms(200)
+            await aspetta(200)
             if not lab.ws_ok:
                 collegata = False
                 continue
             if not collegata:            # accensione o ricollegamento: chiedo gli ordini al ponte
                 collegata = True
-                lab.net_q.append((1, b'{"t":"cucina","avvio":true}' if avvio else b'{"t":"cucina"}'))
+                lab.net_q.append((1, ('{"t":"cucina","ver":%d%s}' % (VER, ',"avvio":true' if avvio else '')).encode()))
                 avvio = False
                 await asyncio.sleep(2)
                 t = time.ticks_add(ms(), -OGNI * 1000)
@@ -148,16 +204,17 @@ async def main(lab):
             lab.net_q.append((1, b'{"t":"vedi","modo":"cucina"}'))
             inizio = ultima = ms()
             while not S['fatto'] and lab.ws_ok and passati(inizio) < ATTESA_AI:
-                await asyncio.sleep_ms(100)
-            led.value(0)
+                await aspetta(100)
+            led.value(1 if S['video'] is not None else 0)
             if S['fatto'] and not S['errore']:
                 impronta = nuova
             else:                        # non analizzata: la scena resta «nuova» e ci riprovo
                 impronta = None
                 lab.log('Analisi non riuscita:', S['errore'] or 'nessuna risposta')
             while passati(inizio) < 4:   # il ponte accetta una foto ogni 3 secondi
-                await asyncio.sleep_ms(100)
+                await aspetta(100)
     finally:
         led.value(0)
         occhio.chiudi()
+        lab._frame = normale
         lab.send('veglia', 0)            # fermata apposta: niente avviso «non si fa sentire»

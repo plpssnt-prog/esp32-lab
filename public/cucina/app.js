@@ -4,6 +4,7 @@ import { Conn } from '../js/conn.js';
 
 const $ = (id) => document.getElementById(id);
 const PROGETTO = { id: 'occhio_cucina', title: 'Occhio in cucina' };
+const VER = 2;                  // come VER in scheda.py
 const conn = new Conn();
 let net = null;
 let stato = null;
@@ -70,7 +71,9 @@ function disegna() {
     $('foto').hidden = false;
     $('senzaFoto').hidden = true;
   }
-  $('quando').textContent = s.imgts ? 'Foto: ' + fa(s.imgts) : '';
+  $('video').disabled = muta || pausa;
+  if (video.fino && (muta || pausa)) videoSpento();
+  if (!video.fino) $('quando').textContent = s.imgts ? 'Foto: ' + fa(s.imgts) : '';
 
   $('eventi').replaceChildren(...(s.eventi.length ? s.eventi.map((e) => {
     const li = document.createElement('li');
@@ -87,8 +90,13 @@ function disegna() {
     $('cfgFornello').checked = s.cfg.fornello;
     $('cfgAssenza').value = s.cfg.assenza;
     $('cfgMassimo').value = s.cfg.massimo;
+    $('cfgSpazio').value = s.cfg.spazio;
     etichette();
   }
+  const a = s.archivio;
+  $('spazio').textContent = a.n ? `${a.n === 1 ? '1 foto' : a.n + ' foto'}, ${(a.byte / 1e6).toLocaleString('it-IT', { maximumFractionDigits: 1 })} MB` + (s.cfg.spazio ? ` su ${s.cfg.spazio}` : '. Le nuove non vengono conservate.')
+    : s.cfg.spazio ? 'Ancora vuoto: qui trovi le foto guardate dall’AI.' : 'Le foto non vengono conservate: puoi attivarle nelle impostazioni.';
+  $('svuota').disabled = !a.n;
 }
 
 function etichette() {
@@ -98,7 +106,8 @@ function etichette() {
 
 function programma() {
   const i = conn.info;
-  $('programma').textContent = !i ? 'La scheda non è collegata.' : conn.state && conn.state.id === PROGETTO.id
+  const vecchio = conn.state && conn.state.id === PROGETTO.id && stato && stato.ver < VER;
+  $('programma').textContent = !i ? 'La scheda non è collegata.' : vecchio ? 'C’è una versione nuova del programma: reinstallalo per avere il video in diretta.' : conn.state && conn.state.id === PROGETTO.id
     ? 'Il programma è installato' + (conn.state.run ? ' e funziona.' : ' ma è fermo: reinstallalo.')
     : `Sulla scheda ora c’è «${(conn.state && conn.state.app) || 'nessun progetto'}»: installando questo programma verrà sostituito.`;
   $('installa').disabled = !i || !i.cam;
@@ -106,7 +115,7 @@ function programma() {
   if (i && !i.cam) $('programma').textContent = 'Questa scheda non ha la fotocamera nel firmware.';
 }
 
-function applica(s) { stato = s; scarto = s.ora - Date.now(); disegna(); }
+function applica(s) { stato = s; scarto = s.ora - Date.now(); disegna(); programma(); }
 
 async function aggiorna() {
   try { applica(await api('cucina')); } catch (e) {
@@ -126,9 +135,109 @@ async function collega() {
 conn.addEventListener('msg', (e) => {
   if (e.detail.t === 'cucina' || e.detail.t === 'net' || e.detail.t === 'img') aggiorna();
   if (e.detail.t === 'state') programma();
+  if (e.detail.t === 'cucina' && $('archivio').open && !$('grande').open && archivio.foto.length <= 24) archivioCarica(true).catch(() => {});
 });
 conn.addEventListener('info', programma);
 conn.addEventListener('progress', (e) => { $('avanza').value = 100 * e.detail.done / e.detail.total; });
+
+// ---------------------------------------------------------------- video in diretta
+const video = { fino: 0, ultimo: 0, n: 0, url: '', ws: null };
+
+function videoSpento(perche) {
+  const era = video.fino;
+  video.fino = 0;
+  clearInterval(video.t);
+  $('diretta').hidden = true;
+  $('diretta').removeAttribute('src');
+  URL.revokeObjectURL(video.url);
+  $('foto').hidden = !imgts;
+  $('senzaFoto').hidden = !!imgts;
+  $('video').textContent = 'Video in diretta';
+  if (era && perche) messaggio(perche);
+}
+
+function videoFerma(perche) {
+  if (conn.kind) conn.send({ t: 'video', v: 0 }).catch(() => {});
+  videoSpento(perche);
+  disegna();
+}
+
+function videoGiro() {
+  const resta = Math.round((video.fino - Date.now()) / 1000);
+  if (resta <= 0) { videoFerma('Video spento dopo 5 minuti per non scaricare il powerbank.'); return; }
+  if (Date.now() - video.ultimo > 20000) {
+    videoFerma(stato && stato.ver < VER ? 'Per il video serve la versione nuova del programma: reinstallalo dalla sezione «Scheda».' : 'Il video non arriva: il Wi-Fi in cucina è debole o la scheda è occupata. Riprova.');
+    return;
+  }
+  $('quando').textContent = video.n ? `In diretta, si spegne tra ${Math.floor(resta / 60)}:${String(resta % 60).padStart(2, '0')}` : 'Aspetto il video…';
+}
+
+function fotogramma(e) {
+  if (typeof e.data === 'string' || !video.fino) return;
+  const vecchia = video.url;
+  video.url = URL.createObjectURL(new Blob([e.data.slice(1)], { type: 'image/jpeg' }));   // il primo byte e' il segno «V»
+  $('diretta').src = video.url;
+  if (vecchia) setTimeout(() => URL.revokeObjectURL(vecchia), 1000);
+  video.ultimo = Date.now();
+  if (!video.n++) { $('diretta').hidden = false; $('foto').hidden = true; $('senzaFoto').hidden = true; videoGiro(); }
+}
+
+conn.addEventListener('msg', (e) => {
+  if (e.detail.t !== 'video') return;
+  if (e.detail.errore) videoSpento(e.detail.errore);
+  else if (e.detail.secondi && video.fino) video.fino = Date.now() + e.detail.secondi * 1000;
+});
+conn.addEventListener('status', () => { if (!conn.kind && video.fino) videoSpento('Collegamento caduto: riaccendi il video.'); });
+// app in secondo piano: niente video inutile
+document.addEventListener('visibilitychange', () => { if (document.hidden && video.fino) videoFerma(); });
+
+// ---------------------------------------------------------------- archivio delle foto
+const archivio = { foto: [], i: 0 };
+const urlFoto = (ts) => indirizzo('cucina/foto', '&ts=' + ts);
+
+async function archivioCarica(daCapo) {
+  if (daCapo) archivio.foto = [];
+  const ultima = archivio.foto.at(-1);
+  const r = await fetch(indirizzo('cucina/foto', ($('soloImp').checked ? '&imp=1' : '') + (ultima ? '&prima=' + ultima.ts : '')), { cache: 'no-store' });
+  if (!r.ok) throw new Error('Non riesco a leggere l’archivio');
+  const j = await r.json();
+  archivio.foto.push(...j.foto);
+  $('altre').hidden = !j.altre;
+  archivioDisegna();
+}
+
+function archivioDisegna() {
+  $('griglia').replaceChildren(...archivio.foto.map((f, i) => {
+    const b = document.createElement('button');
+    const img = Object.assign(document.createElement('img'), { loading: 'lazy', alt: f.testo || 'Foto', src: urlFoto(f.ts) });
+    if (f.imp) b.className = 'grave';
+    b.append(img, data(f.ts));
+    b.addEventListener('click', () => { archivioApri(i); $('grande').showModal(); });
+    return b;
+  }));
+}
+
+function archivioApri(i) {
+  const f = archivio.foto[i];
+  if (!f) { $('grande').close(); return; }
+  archivio.i = i;
+  $('grandeFoto').src = urlFoto(f.ts);
+  $('grandeFoto').alt = f.testo || 'Foto della cucina';
+  $('grandeOra').textContent = data(f.ts);
+  $('grandeTesto').textContent = f.testo;
+  $('scarica').href = urlFoto(f.ts);
+  const d = new Date(f.ts);
+  const due = (n) => String(n).padStart(2, '0');
+  $('scarica').download = `cucina-${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())}-${due(d.getHours())}${due(d.getMinutes())}${due(d.getSeconds())}.jpg`;
+  $('prima').disabled = i >= archivio.foto.length - 1;      // l'elenco va dalla piu' recente
+  $('dopo').disabled = i <= 0;
+}
+
+$('archivio').addEventListener('toggle', () => { if ($('archivio').open) archivioCarica(true).catch((e) => messaggio(e.message)); });
+$('soloImp').addEventListener('change', () => archivioCarica(true).catch((e) => messaggio(e.message)));
+$('prima').addEventListener('click', () => archivioApri(archivio.i + 1));
+$('dopo').addEventListener('click', () => archivioApri(archivio.i - 1));
+$('chiudi').addEventListener('click', () => $('grande').close());
 
 // ---------------------------------------------------------------- comandi
 const azione = (id, fn) => $(id).addEventListener('click', async () => {
@@ -141,6 +250,36 @@ const manda = async (nome, v) => applica(await api('cucina', { azione: nome, v }
 
 azione('guarda', async () => { await manda('guarda'); messaggio('Scatto una foto: tra pochi secondi la vedi qui.'); });
 azione('ciSono', async () => { await manda('ci_sono'); messaggio('Va bene: il conto dei minuti senza nessuno riparte da adesso.'); });
+azione('video', async () => {
+  if (video.fino) { videoFerma(); return; }
+  if (!conn.kind) await collega();
+  if (!conn.kind) throw new Error('Non riesco a collegarmi al ponte Internet');
+  if (video.ws !== conn._ws) { video.ws = conn._ws; video.ws.binaryType = 'arraybuffer'; video.ws.addEventListener('message', fotogramma); }
+  Object.assign(video, { fino: Date.now() + 300000, ultimo: Date.now(), n: 0 });
+  $('video').textContent = 'Ferma il video';
+  video.t = setInterval(videoGiro, 1000);
+  videoGiro();
+  await conn.send({ t: 'video', v: 1 });
+});
+azione('altre', () => archivioCarica());
+azione('cancella', async () => {
+  const f = archivio.foto[archivio.i];
+  if (!confirm('Cancellare questa foto?')) return;
+  await manda('cancella', f.ts);
+  archivio.foto.splice(archivio.i, 1);
+  archivioDisegna();
+  archivioApri(Math.min(archivio.i, archivio.foto.length - 1));
+});
+azione('svuota', async () => {
+  if (!confirm('Cancellare tutte le foto dell’archivio? Non si possono recuperare.')) return;
+  await manda('cancella', 'tutte');
+  await archivioCarica(true);
+});
+$('cfgSpazio').addEventListener('change', async (e) => {
+  const v = Number(e.target.value);
+  if (v && stato && stato.archivio.byte > v * 1e6 && !confirm(`L’archivio occupa più di ${v} MB: le foto più vecchie verranno cancellate. Va bene?`)) { e.target.value = stato.cfg.spazio; return; }
+  try { await manda('cfg', { spazio: v }); if ($('archivio').open) await archivioCarica(true); } catch (err) { messaggio(err.message); }
+});
 azione('riprendi', () => manda('pausa', 0));
 $('pausa').addEventListener('change', async (e) => {
   const v = Number(e.target.value);

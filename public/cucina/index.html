@@ -26,12 +26,14 @@
 
   <figure>
     <img id="foto" alt="Ultima foto della cucina" hidden>
+    <img id="diretta" alt="Video in diretta dalla cucina" hidden>
     <div id="senzaFoto" class="vuota">Ancora nessuna foto</div>
     <figcaption id="quando"></figcaption>
   </figure>
 
   <div class="azioni">
     <button id="guarda" class="pieno">Guarda adesso</button>
+    <button id="video">Video in diretta</button>
     <button id="ciSono">Ci sono io</button>
     <button id="riprendi" hidden>Riprendi</button>
     <select id="pausa" aria-label="Metti in pausa">
@@ -54,6 +56,14 @@
     <ol id="eventi"></ol>
   </section>
 
+  <details id="archivio">
+    <summary>Archivio foto</summary>
+    <p id="spazio" class="nota"></p>
+    <label class="riga">Solo quelle con un avviso o un sospetto <input id="soloImp" type="checkbox"></label>
+    <div id="griglia" class="griglia"></div>
+    <div class="azioni"><button id="altre" hidden>Mostra altre</button></div>
+  </details>
+
   <details>
     <summary>Impostazioni</summary>
     <label class="riga">Avvisami se il fornello resta acceso senza nessuno
@@ -63,6 +73,10 @@
     <label>Foto al giorno per i cambiamenti: <output id="outMassimo"></output>
       <input id="cfgMassimo" type="range" min="50" max="1500" step="50"></label>
     <p class="nota">Oltre questo numero restano i controlli fissi: ogni 10 minuti, ogni 2 con il fornello acceso.</p>
+    <label class="riga">Conserva le foto, spazio massimo
+      <select id="cfgSpazio"><option value="0">Non conservare</option><option value="50">50 MB</option><option value="200">200 MB</option><option value="500">500 MB</option></select></label>
+    <p class="nota">Quando lo spazio finisce si cancellano le più vecchie; quelle con un avviso restano più a lungo. Dopo 30 giorni si cancellano tutte.</p>
+    <div class="azioni"><button id="svuota">Cancella tutto l’archivio</button></div>
   </details>
 
   <details>
@@ -93,6 +107,16 @@
     <button class="pieno">Collega</button>
   </form>
 </main>
+
+<dialog id="grande" aria-label="Foto dell’archivio">
+  <img id="grandeFoto" alt="">
+  <p><strong id="grandeOra"></strong> <span id="grandeTesto"></span></p>
+  <div class="azioni">
+    <button id="prima">Precedente</button><button id="dopo">Successiva</button>
+    <a id="scarica" class="bottone">Scarica</a><button id="cancella">Cancella</button>
+    <button id="chiudi" class="pieno">Chiudi</button>
+  </div>
+</dialog>
 
 <div id="messaggio" role="alert" hidden></div>
 <script type="module" src="app.js"></script>

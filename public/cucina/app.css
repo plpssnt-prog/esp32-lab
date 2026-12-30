@@ -21,8 +21,19 @@ figure img,.vuota{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14p
 .vuota{display:grid;place-items:center;color:var(--tenue)}
 figcaption{font-size:.88rem;color:var(--tenue);margin-top:6px}
 .azioni{display:flex;flex-wrap:wrap;gap:8px}
-button,select,form input{font:inherit;min-height:48px;border-radius:12px;border:1px solid var(--bordo);background:var(--carta);color:var(--testo);padding:0 16px}
+button,select,form input,.bottone{font:inherit;min-height:48px;border-radius:12px;border:1px solid var(--bordo);background:var(--carta);color:var(--testo);padding:0 16px}
 button,select{flex:1 1 130px;cursor:pointer;font-weight:600}
+.bottone{flex:1 1 130px;display:grid;place-items:center;font-weight:600;text-decoration:none}
+label.riga select{flex:0 1 170px}
+.griglia{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.griglia:empty{display:none}
+.griglia button{padding:0 0 4px;min-height:0;overflow:hidden;font-size:.8rem;font-weight:400;font-variant-numeric:tabular-nums}
+.griglia img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:#efeae2;margin-bottom:4px}
+.griglia .grave{border-color:var(--all);color:var(--all);font-weight:700}
+dialog{border:0;border-radius:14px;padding:12px;width:min(640px,calc(100vw - 24px));background:var(--carta);color:var(--testo)}
+dialog::backdrop{background:rgba(43,38,34,.7)}
+dialog img{width:100%;border-radius:10px;display:block;aspect-ratio:4/3;object-fit:contain;background:#efeae2}
+dialog p{margin:10px 0}
 button.pieno{background:var(--forte);border-color:var(--forte);color:#fff}
 button:disabled{opacity:.5}
 :focus-visible{outline:3px solid #2f6fb0;outline-offset:2px}

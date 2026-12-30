@@ -65,6 +65,11 @@ class Coda(list):
         if b'"vedi"' in m[1]:
             self.lab.analisi.append(ora[0] // 1000)
             self.lab.h['cucina'](dict(self.lab.ordini, fatto=True, **({'errore': 'x'} if self.lab.rotta else {})))
+        elif m[0] == 2:
+            self.lab.video.append((ora[0] / 1000, m[1]))
+            ora[0] += self.lab.rete              # tempo per spedirlo
+        elif b'"ping"' in m[1]:
+            self.lab.ping += 1
         elif b'"cucina"' in m[1]:
             self.lab.ciao.append(m[1])
 
@@ -72,9 +77,11 @@ class Coda(list):
 class Lab:
     def __init__(self):
         self.h, self.analisi, self.ciao, self.inviati = {}, [], [], []
+        self.video, self.ping, self.rete = [], 0, 300
         self.ws_ok, self.rotta = True, False
         self.ordini = {'sempre': 600, 'risparmia': False, 'pausa': 0}
         self.net_q = Coda(self)
+    def _frame(self, d, op=1): return b'normale' + d
     def on(self, n, f): self.h[n] = f
     def log(self, *a): pass
     def foto(self, j): pass
@@ -142,7 +149,34 @@ class Prove(unittest.TestCase):
 
     def test_si_ripresenta_dopo_una_caduta(self):
         l = gira({50: lambda l: setattr(l, 'ws_ok', False), 60: lambda l: setattr(l, 'ws_ok', True)}, 100)
-        self.assertEqual(l.ciao, [b'{"t":"cucina","avvio":true}', b'{"t":"cucina"}'])
+        self.assertEqual(l.ciao, [b'{"t":"cucina","ver":2,"avvio":true}', b'{"t":"cucina","ver":2}'])
+
+    def test_video(self):
+        l = gira({50: lambda l: l.h['cucina']({'video': 60}), 70: lambda l: setattr(Cam, 'macchia', True)}, 300)
+        tempi = [t for t, _ in l.video]
+        self.assertGreater(len(tempi), 60)
+        self.assertGreaterEqual(tempi[0], 50)
+        self.assertLess(tempi[-1], 111)                           # si spegne da solo
+        self.assertTrue(l.video[0][1].startswith(b'V\xff\xd8'))
+        self.assertGreaterEqual(l.ping, 3)
+        self.assertEqual(len(l.analisi), 2)                       # intanto i controlli continuano
+        self.assertEqual(l._frame(b'x'), b'normalex')             # alla fine rimette a posto il runtime
+
+    def test_video_spento_e_pausa(self):
+        for basta in ({'video': 0}, {'pausa': 500}):
+            l = gira({50: lambda l: l.h['cucina']({'video': 300}), 60: lambda l: l.h['cucina'](basta)}, 200)
+            self.assertLess(l.video[-1][0], 62)
+
+    def test_pacchetto_websocket(self):
+        for n in (5, 300, 70000):
+            d = bytes(range(256)) * (n // 256) + bytes(n % 256)
+            p = scheda.pacchetto(d, 2)
+            self.assertEqual(p[0], 0x82)
+            k = p[1] & 127
+            testa = 2 if k < 126 else 4 if k == 126 else 10
+            lung = k if k < 126 else int.from_bytes(p[2:testa], 'big')
+            self.assertEqual((lung, p[1] >> 7, p[testa:testa + 4], p[testa + 4:]), (n, 1, bytes(4), d))
+        self.assertEqual(scheda.pacchetto(b'a', 1, lambda d, op: (d, op)), (b'a', 1))
 
 
 if __name__ == '__main__':

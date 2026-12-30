@@ -90,8 +90,9 @@ test('AI muta: un solo avviso, poi si riparte', () => {
 });
 
 test('impostazioni nei limiti e controlli più fitti a fornello acceso', () => {
-  assert.deepEqual(pulisciCfg({}, { assenza: 1, massimo: 99999, fornello: 0, altro: 5 }), { assenza: 3, massimo: 1500, fornello: false });
-  assert.deepEqual(pulisciCfg({}, { assenza: 'x' }), CFG_BASE);
+  assert.deepEqual(pulisciCfg({}, { assenza: 1, massimo: 99999, fornello: 0, altro: 5 }), { assenza: 3, massimo: 1500, fornello: false, spazio: 200 });
+  assert.deepEqual(pulisciCfg({}, { assenza: 'x', spazio: 9999 }), CFG_BASE);
+  assert.equal(pulisciCfg({}, { spazio: 0 }).spazio, 0);
   assert.equal(sempre({}), SEMPRE); assert.equal(sempre({ pericolo: 1, accesoDa: 1 }), 30); assert.equal(sempre({ accesoDa: 1 }), SEMPRE_ACCESO);
 });
 

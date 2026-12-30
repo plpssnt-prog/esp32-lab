@@ -1,9 +1,12 @@
 // «Occhio in cucina»: domanda per l'AI, lettura della risposta e regole degli avvisi.
 // Funzioni pure (niente rete ne' storage): si provano con «node --test test/*.test.mjs».
 
-export const CFG_BASE = { assenza: 10, fornello: true, massimo: 600 };
+export const CFG_BASE = { assenza: 10, fornello: true, massimo: 600, spazio: 200 };
 const LIMITI = { assenza: [3, 60], massimo: [50, 1500] };
 
+export const SPAZI = [0, 50, 200, 500];   // MB per l'archivio delle foto (0 = non conservare le nuove)
+export const GIORNI_FOTO = 30;
+export const VIDEO = 300;                 // secondi di video in diretta, poi si spegne da solo
 export const SEMPRE = 600;              // secondi: una foto all'AI anche se non cambia niente
 export const SEMPRE_ACCESO = 120;       // ... mentre il fornello risulta acceso
 export const VEGLIA = 15;               // minuti di silenzio prima dell'avviso «non si fa sentire»
@@ -55,6 +58,7 @@ export function pulisciCfg(vecchia, nuova) {
     const n = Math.round(Number(nuova && nuova[k]));
     if (nuova && k in nuova && Number.isFinite(n)) c[k] = Math.max(LIMITI[k][0], Math.min(LIMITI[k][1], n));
   }
+  if (nuova && SPAZI.includes(nuova.spazio)) c.spazio = nuova.spazio;
   if (nuova && 'fornello' in nuova) c.fornello = !!nuova.fornello;
   return c;
 }
