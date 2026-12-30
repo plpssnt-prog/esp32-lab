@@ -81,6 +81,8 @@ class Coda(list):
     def append(self, m):
         if b'"vedi"' in m[1]:
             self.lab.analisi.append(ora[0] // 1000)
+            if self.lab.muta:
+                return                           # l'AI ci mette tanto a rispondere
             self.lab.h['cucina'](dict(self.lab.ordini, fatto=True, **({'errore': 'x'} if self.lab.rotta else {})))
         elif m[0] == 2:
             self.lab.video.append((ora[0] / 1000, m[1]))
@@ -102,7 +104,7 @@ class Lab:
         self.ble = Ble()
         self.h, self.analisi, self.ciao, self.inviati = {}, [], [], []
         self.video, self.ping, self.rete = [], 0, 300
-        self.registro = []
+        self.registro, self.muta = [], False
         self.ws_ok, self.rotta = True, False
         self.ordini = {'sempre': 600, 'risparmia': False, 'pausa': 0}
         self.net_q = Coda(self)
@@ -233,7 +235,9 @@ class Prove(unittest.TestCase):
         self.assertTrue([t for t in l.analisi if 200 <= t < 300])
 
     def test_registro_dice_quali_caselle(self):
-        l = gira({20: lambda l: setattr(Cam, 'tenda', 22)}, 300)
+        def tenda(l):
+            Cam.tenda, l.muta = 22, True
+        l = gira({20: tenda}, 100)
         righe = [r for r in l.registro if ' luce' in r]
         self.assertRegex(righe[0], r'caselle 10 luce[+-]\d+ (\d+[+-]\d+/14 ?){10}$')
         self.assertLess(max(map(len, l.registro)), 300)
