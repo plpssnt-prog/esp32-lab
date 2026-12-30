@@ -24,17 +24,16 @@ export const GEMMA = '@cf/google/gemma-4-26b-a4b-it';
 export const SCOUT = '@cf/meta/llama-4-scout-17b-16e-instruct';
 
 export const DOMANDA = 'Foto di una telecamera fissa in una cucina di casa. Serve per sapere se ci sono persone e se stanno bene. ' +
-  'Rispondi SOLO con un oggetto JSON, senza altro testo: {"persone": numero, "anziani": numero, "a_terra": "si|no|incerto", "fumo": "si|no|incerto", ' +
+  'Rispondi SOLO con un oggetto JSON, senza altro testo: {"persone": numero, "a_terra": "si|no|incerto", "fumo": "si|no|incerto", ' +
   '"incendio": "si|no|incerto", "insolito": "testo", "visibile": "bene|male|no", "scena": "testo"}. ' +
   'persone: quante persone vere ci sono nella stanza. Conta anche chi si vede solo in parte (mani, braccia, gambe, schiena) o al bordo della foto. ' +
   'NON contare animali, quadri, fotografie, schermi, riflessi, vestiti appesi. ' +
-  'anziani: quante di queste persone sembrano avere più di 70 anni (capelli bianchi, viso, postura); 0 se non si capisce. ' +
   'a_terra: "si" solo se una persona è sdraiata o caduta sul pavimento; chi è seduto, chinato o in ginocchio NON è a terra. ' +
   'fumo: "si" solo se c’è fumo vero nella stanza; il vapore di una pentola, i riflessi e la foto sfocata NON sono fumo. ' +
   'incendio: "si" solo se qualcosa brucia fuori dal fornello; la fiamma normale sotto una pentola NON è un incendio. ' +
   'insolito: una frase breve solo per un possibile danno (per esempio acqua sul pavimento), altrimenti "". ' +
   'visibile: "no" se la foto è nera o illeggibile. ' +
-  'scena: una frase breve in italiano su cosa fanno le persone; se non c’è nessuno, su quello che si nota. Non dire chi sono. Descrivi solo quello che si vede davvero.';
+  'scena: una frase breve in italiano su cosa fanno le persone; se non c’è nessuno, su quello che si nota. Non dire chi sono e non indicarne l’età. Descrivi solo quello che si vede davvero.';
 
 const scegli = (v, ammessi, altrimenti) => {
   const s = String(v ?? '').trim().toLowerCase().replace('ì', 'i');
@@ -52,7 +51,6 @@ export function leggi(testo) {
   const persone = Math.max(0, Math.min(99, Math.round(Number(d.persone) || 0)));
   return {
     persone,
-    anziani: Math.max(0, Math.min(persone, Math.round(Number(d.anziani) || 0))),   // solo un'impressione: nessun avviso dipende da qui
     terra: scegli(d.a_terra, ['si', 'no', 'incerto'], 'incerto'),
     fumo: scegli(d.fumo, ['si', 'no', 'incerto'], 'incerto'),
     incendio: scegli(d.incendio, ['si', 'no', 'incerto'], 'incerto'),
@@ -92,7 +90,6 @@ export function notte(ts) {
 }
 
 const quante = (n) => (n === 1 ? 'una persona' : n + ' persone');
-const eta = (v) => (!v.anziani ? '' : v.persone === 1 ? ', sembra una persona anziana' : v.anziani === 1 ? ', una sembra anziana' : ', ' + v.anziani + ' sembrano anziane');
 const NOMI = { fuoco: 'fuoco', fumo: 'fumo', terra: 'una persona a terra' };
 
 // visite e tempo di oggi, compresa quella in corso
@@ -120,7 +117,7 @@ export function valuta(prima, v, cfg, ora) {
     if (!prima.dentro) {
       st.dentro = ora; st.max = v.persone;
       st.gente = { ...gente, n: gente.n + 1 };
-      eventi.push((v.persone === 1 ? 'È entrato qualcuno' : 'Sono entrate ' + quante(v.persone)) + eta(v));
+      eventi.push(v.persone === 1 ? 'È entrato qualcuno' : 'Sono entrate ' + quante(v.persone));
       if ((cfg.entra === 'sempre' || (cfg.entra === 'notte' && notte(ora))) && ora - (prima.avvisoEntra || 0) >= RIPETI_ENTRA) {
         st.avvisoEntra = ora;
         avvisi.push({ titolo: v.persone === 1 ? 'Cucina: è entrato qualcuno' : 'Cucina: sono entrate ' + quante(v.persone), testo: v.scena });
@@ -213,7 +210,7 @@ export function riassunto(st, cfg, ora) {
   if (st.avvisoErrori) return { livello: 'attenzione', testo: 'L’AI non risponde: cucina non controllata' };
   if (st.pericolo) return { livello: 'attenzione', testo: 'Sto ricontrollando: forse c’è ' + (NOMI[st.tipo] || 'fumo') };
   if (v.visibile === 'no') return { livello: 'attenzione', testo: 'È buio o l’obiettivo è coperto: non vedo la cucina' };
-  if (v.persone) return { livello: 'ok', testo: (v.persone === 1 ? 'C’è una persona in cucina' : 'Ci sono ' + v.persone + ' persone in cucina') + (v.anziani && v.persone === 1 ? ', sembra anziana' : eta(v)) };
+  if (v.persone) return { livello: 'ok', testo: v.persone === 1 ? 'C’è una persona in cucina' : 'Ci sono ' + v.persone + ' persone in cucina' };
   if (st.avvisoNessuno) return { livello: 'attenzione', testo: 'Nessuno in cucina da ' + durata(ora - Math.max(st.persona || 0, st.da || 0)) };
   return { livello: 'ok', testo: 'Nessuno in cucina' };
 }

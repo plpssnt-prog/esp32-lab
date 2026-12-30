@@ -4,7 +4,7 @@ import { leggi, valuta, errore, pausa, presenza, pulisciCfg, riassunto, sempre, 
 
 const M = 60000;
 const T0 = Date.UTC(2027, 0, 15, 9);          // le 10 di mattina in Italia
-const vista = (o = {}) => ({ persone: 0, anziani: 0, terra: 'no', fumo: 'no', incendio: 'no', visibile: 'bene', insolito: '', scena: 'cucina', ...o });
+const vista = (o = {}) => ({ persone: 0, terra: 'no', fumo: 'no', incendio: 'no', visibile: 'bene', insolito: '', scena: 'cucina', ...o });
 // fa scorrere una lista di [minuto, vista] e raccoglie tutto
 function scorri(passi, cfg = CFG_BASE, st = {}, t0 = T0) {
   const avvisi = []; const eventi = []; let conferma;
@@ -18,8 +18,8 @@ function scorri(passi, cfg = CFG_BASE, st = {}, t0 = T0) {
 const uno = { persone: 1 };
 
 test('legge la risposta anche dentro ```json e con valori strani', () => {
-  const v = leggi('```json\n{"persone": "2", "anziani": 5, "a_terra": "NO", "fumo": "sì", "incendio": "boh", "scena": "x"}\n```');
-  assert.equal(v.persone, 2); assert.equal(v.anziani, 2); assert.equal(v.terra, 'no'); assert.equal(v.fumo, 'si'); assert.equal(v.incendio, 'incerto');
+  const v = leggi('```json\n{"persone": "2", "a_terra": "NO", "fumo": "sì", "incendio": "boh", "scena": "x"}\n```');
+  assert.equal(v.persone, 2); assert.equal(v.terra, 'no'); assert.equal(v.fumo, 'si'); assert.equal(v.incendio, 'incerto');
   assert.equal(leggi('non lo so'), null);
   assert.equal(leggi('{"altro":1}'), null);
 });
@@ -119,8 +119,7 @@ test('frasi', () => {
   assert.equal(riassunto({}, CFG_BASE, T0).livello, 'muto');
   assert.equal(dice([[0, {}]]).testo, 'Nessuno in cucina');
   assert.equal(dice([[0, uno]]).testo, 'C’è una persona in cucina');
-  assert.equal(dice([[0, { persone: 1, anziani: 1 }]]).testo, 'C’è una persona in cucina, sembra anziana');
-  assert.equal(dice([[0, { persone: 3, anziani: 1 }]]).testo, 'Ci sono 3 persone in cucina, una sembra anziana');
+  assert.equal(dice([[0, { persone: 3 }]]).testo, 'Ci sono 3 persone in cucina');
   assert.equal(dice([[0, { persone: 1, terra: 'si' }], [0.5, { persone: 1, terra: 'si' }]]).livello, 'allarme');
   assert.equal(durata(0), 'meno di un minuto'); assert.equal(durata(61 * M), '1 ora e 1 minuto'); assert.equal(durata(120 * M), '2 ore');
   // stato salvato dalla versione che guardava il fornello

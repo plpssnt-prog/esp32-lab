@@ -36,8 +36,9 @@ class Cam:
                 b[y * 1280:y * 1280 + 1280] = bytes([Cam.scena + (-20 if y % 128 < 64 else 20), 128]) * 640
         Cam.giro += 1
         if Cam.tenda and Cam.giro // Cam.tenda % 2:  # una tenda che si muove: 10 caselle un po' piu' chiare
+            base = b[0]
             for y in range(0, 64):
-                b[y * 1280:y * 1280 + 320] = bytes([Cam.scena + 25, 128]) * 160
+                b[y * 1280:y * 1280 + 320] = bytes([base + 25, 128]) * 160
         if Cam.macchia:
             for y in range(100, 260):
                 b[(y * 640 + 200) * 2:(y * 640 + 330) * 2] = bytes([220, 128]) * 130
@@ -172,7 +173,7 @@ class Prove(unittest.TestCase):
 
     def test_si_ripresenta_dopo_una_caduta(self):
         l = gira({50: lambda l: setattr(l, 'ws_ok', False), 60: lambda l: setattr(l, 'ws_ok', True)}, 100)
-        self.assertEqual(l.ciao, [b'{"t":"cucina","ver":7,"avvio":"corrente"}', b'{"t":"cucina","ver":7}'])
+        self.assertEqual(l.ciao, [b'{"t":"cucina","ver":8,"avvio":"corrente"}', b'{"t":"cucina","ver":8}'])
 
     def test_motivo_della_partenza(self):
         ora[0] = 5000
@@ -222,6 +223,12 @@ class Prove(unittest.TestCase):
         gira({20: lambda l: setattr(Cam, 'tenda', 22), 900: sposta, 1000: lambda l: setattr(Cam, 'tenda', 22)}, 1300, l)
         self.assertTrue([t for t in l.analisi if 900 <= t < 910])
         self.assertTrue([t for t in l.analisi if 1000 <= t < 1100])   # di nuovo sensibile dove c'era la tenda
+
+    def test_spostata_resta_sensibile_ovunque(self):
+        l = Lab()
+        l.ordini['persone'] = 0
+        gira({100: lambda l: setattr(Cam, 'spostata', True), 200: lambda l: setattr(Cam, 'tenda', 22)}, 300, l)
+        self.assertTrue([t for t in l.analisi if 200 <= t < 300])
 
     def test_clock_lento(self):
         Cam.clock.clear()

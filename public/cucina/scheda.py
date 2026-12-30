@@ -11,7 +11,7 @@ from machine import Pin
 import machine
 import asyncio, time
 
-VER = 7                  # versione del programma: l'app avvisa quando ce n'e' una nuova (app.js: VER)
+VER = 8                  # versione del programma: l'app avvisa quando ce n'e' una nuova (app.js: VER)
 OGNI = 4                 # secondi tra due scatti di confronto: pochi, per non perdere chi passa in fretta
 PAUSA_AI = 30            # secondi minimi tra due analisi per «e' cambiato qualcosa»
 QUALITA = 55             # JPEG delle foto: piu' bassa = piu' leggera da spedire (all'AI basta)
@@ -281,7 +281,7 @@ async def main(lab):
             led.value(1 if S['video'] is not None else 0)
             if S['fatto'] and not S['errore']:
                 impronta = nuova
-                if mossa and caselle and S['persone'] is not None:
+                if mossa and caselle and len(caselle) < SPOSTATA and S['persone'] is not None:
                     impara(soglie, caselle, S['persone'])
             else:                        # non analizzata: la scena resta «nuova» e ci riprovo
                 impronta = None
