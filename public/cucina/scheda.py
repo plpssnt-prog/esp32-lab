@@ -11,7 +11,7 @@ from machine import Pin
 import machine
 import asyncio, time
 
-VER = 6                  # versione del programma: l'app avvisa quando ce n'e' una nuova (app.js: VER)
+VER = 7                  # versione del programma: l'app avvisa quando ce n'e' una nuova (app.js: VER)
 OGNI = 4                 # secondi tra due scatti di confronto: pochi, per non perdere chi passa in fretta
 PAUSA_AI = 30            # secondi minimi tra due analisi per «e' cambiato qualcosa»
 QUALITA = 55             # JPEG delle foto: piu' bassa = piu' leggera da spedire (all'AI basta)
@@ -20,7 +20,8 @@ CLOCK = 8_000_000        # clock della fotocamera: ai 20 MHz normali puo' distur
 COL, RIG = 20, 15        # griglia di confronto della luminosita'
 SOGLIA = 14              # differenza (0-255) perche' una casella conti come cambiata
 SOGLIA_MAX = 45          # ... e quanto puo' salire nelle caselle che cambiano sempre senza che ci sia nessuno
-CASELLE = 6              # caselle cambiate su 300 perche' la scena conti come cambiata
+SPOSTATA = 180           # caselle cambiate tutte insieme: telecamera spostata, quello che ha imparato non vale piu'
+CASELLE = 8              # caselle cambiate su 300 perche' la scena conti come cambiata
 
 
 def pacchetto(dati, op=1, normale=None):
@@ -75,7 +76,7 @@ def impara(soglie, caselle, persone):
     """Dove qualcosa si muove ma l'AI non vede nessuno (tende, riflessi, sole) divento piu' tollerante;
     dove si muovono persone torno sensibile. Con un tetto: chi passa davanti si deve vedere comunque."""
     for i in caselle:
-        soglie[i] = max(SOGLIA, soglie[i] - 10) if persone else min(SOGLIA_MAX, soglie[i] + 10)
+        soglie[i] = max(SOGLIA, soglie[i] - 10) if persone else min(SOGLIA_MAX, soglie[i] + 16)
 
 
 def apri(**k):
@@ -247,6 +248,19 @@ async def main(lab):
             mossa = caselle is None or len(caselle) >= CASELLE
             if not (S['guarda'] or fa >= S['sempre'] or (not S['risparmia'] and fa >= PAUSA_AI and mossa)):
                 continue
+            if mossa and caselle and not S['guarda'] and fa < S['sempre']:
+                try:                     # sfarfallio e disturbi durano un attimo: li scarto con un secondo scatto
+                    img, nuova = occhio.guarda()
+                except Exception:
+                    continue
+                poi = diverse(impronta, nuova, soglie)
+                if poi is not None:
+                    if len(poi) < CASELLE or len(set(poi) & set(caselle)) < CASELLE // 2:
+                        continue
+                    caselle = poi
+            if caselle is None or len(caselle) >= SPOSTATA:
+                for i in range(len(soglie)):
+                    soglie[i] = SOGLIA
             if fa >= 600 and not mossa:  # tutto fermo da un pezzo: piano piano torno sensibile ovunque
                 for i in range(len(soglie)):
                     soglie[i] = max(SOGLIA, soglie[i] - 2)
