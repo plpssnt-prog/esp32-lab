@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Occhio in cucina</title>
+<meta name="description" content="La telecamera controlla la cucina e avvisa se il fornello resta acceso o se vede fumo.">
+<meta name="theme-color" content="#fbf8f3">
+<meta name="color-scheme" content="light">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icona.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icona-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <h1><img src="icona.svg" alt="" width="30" height="30"> Occhio in cucina</h1>
+  <span id="rete" class="rete" role="status">Collegamento…</span>
+</header>
+
+<main id="vista" hidden>
+  <section id="stato" class="stato muto" aria-live="polite">
+    <strong id="frase">Carico…</strong>
+    <p id="scena"></p>
+  </section>
+
+  <figure>
+    <img id="foto" alt="Ultima foto della cucina" hidden>
+    <div id="senzaFoto" class="vuota">Ancora nessuna foto</div>
+    <figcaption id="quando"></figcaption>
+  </figure>
+
+  <div class="azioni">
+    <button id="guarda" class="pieno">Guarda adesso</button>
+    <button id="ciSono">Ci sono io</button>
+    <button id="riprendi" hidden>Riprendi</button>
+    <select id="pausa" aria-label="Metti in pausa">
+      <option value="">Pausa…</option>
+      <option value="30">30 minuti</option>
+      <option value="60">1 ora</option>
+      <option value="180">3 ore</option>
+    </select>
+  </div>
+
+  <dl>
+    <div><dt>Fornello</dt><dd id="fornello">–</dd></div>
+    <div><dt>Ultima persona vista</dt><dd id="persona">–</dd></div>
+    <div><dt>Ultimo controllo</dt><dd id="controllo">–</dd></div>
+    <div><dt>Foto guardate dall’AI oggi</dt><dd id="oggi">–</dd></div>
+  </dl>
+
+  <section>
+    <h2>Cosa è successo</h2>
+    <ol id="eventi"></ol>
+  </section>
+
+  <details>
+    <summary>Impostazioni</summary>
+    <label class="riga">Avvisami se il fornello resta acceso senza nessuno
+      <input id="cfgFornello" type="checkbox"></label>
+    <label>Dopo quanti minuti: <output id="outAssenza"></output>
+      <input id="cfgAssenza" type="range" min="3" max="60"></label>
+    <label>Foto al giorno per i cambiamenti: <output id="outMassimo"></output>
+      <input id="cfgMassimo" type="range" min="50" max="1500" step="50"></label>
+    <p class="nota">Oltre questo numero restano i controlli fissi: ogni 10 minuti, ogni 2 con il fornello acceso.</p>
+  </details>
+
+  <details>
+    <summary>Avvisi su Telegram</summary>
+    <p id="persone" class="nota"></p>
+    <div class="azioni"><button id="invito">Crea link di invito</button><button id="prova">Manda una prova</button></div>
+    <p id="link"></p>
+  </details>
+
+  <details id="scheda">
+    <summary>Scheda</summary>
+    <p id="programma" class="nota"></p>
+    <div class="azioni"><button id="installa">Installa il programma sulla scheda</button></div>
+    <progress id="avanza" max="100" value="0" hidden></progress>
+    <p class="nota">Metti la scheda in alto, ferma, con i fornelli ben visibili e senza una luce puntata contro. Il powerbank deve restare acceso da solo: se si spegne dopo pochi minuti serve un altro modello.</p>
+    <p><a href="../#/scheda">Wi-Fi e collegamento Internet della scheda (ESP32 Lab)</a></p>
+  </details>
+
+  <p class="nota avviso">È un aiuto in più: può sbagliare e al buio vede poco. Non sostituisce il rilevatore di gas e quello di fumo.</p>
+</main>
+
+<main id="primo" hidden>
+  <h2>Collega la scheda</h2>
+  <p>Su questo telefono manca il codice della scheda. Se usi già ESP32 Lab qui, attiva Internet nella <a href="../#/scheda">pagina Scheda</a> e torna in questa app.</p>
+  <p>Altrimenti copia il codice da un telefono già collegato (Scheda › 4 · Internet › «Copia il mio codice») e incollalo qui.</p>
+  <form id="formCodice">
+    <label>Codice di accoppiamento <input id="codice" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <button class="pieno">Collega</button>
+  </form>
+</main>
+
+<div id="messaggio" role="alert" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

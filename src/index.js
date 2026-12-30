@@ -2,12 +2,15 @@
 // Ogni scheda ha un codice (dev) e una chiave segreta (key); un Durable Object per scheda
 // inoltra i messaggi JSON tra la scheda (role=board) e le app (role=app) via WebSocket.
 import { DurableObject } from 'cloudflare:workers';
+import * as cucina from './cucina.js';
 
 const HEX = /^[0-9a-f]{8,64}$/;
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
 });
+
+const oraItalia = (ts) => new Date(ts).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
 
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const b64urlStr = (s) => b64url(new TextEncoder().encode(s));
@@ -227,11 +230,12 @@ export class Relay extends DurableObject {
         for (const ws of this.ctx.getWebSockets('board')) { try { ws.close(1000, 'sostituita'); } catch (e) { /* */ } }
       }
       this.ctx.acceptWebSocket(server, [role]);
+      server.serializeAttachment({ t: Date.now() });
       if (role === 'board') {
         console.log(JSON.stringify({ ev: 'scheda_collegata', dev: tagDev(url), colo: req.cf && req.cf.colo }));
         this.toApps('{"t":"net","board":true}');
       }
-      else server.send(JSON.stringify({ t: 'net', board: this.boards().length > 0 }));
+      else server.send(JSON.stringify({ t: 'net', board: this.vive().length > 0 }));
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -317,6 +321,11 @@ export class Relay extends DurableObject {
       return json({ ok: true, scans: await this.scanIndice() });
     }
 
+    if (url.pathname === '/api/cucina') {
+      if (req.method === 'POST') return this.cucinaAzione(await req.json().catch(() => ({})));
+      return json(await this.cucinaStato());
+    }
+
     if (url.pathname === '/api/stato') return json({ board: this.boards().length > 0, apps: this.ctx.getWebSockets('app').length });
     return json({ error: 'non trovato' }, 404);
   }
@@ -345,9 +354,12 @@ export class Relay extends DurableObject {
     const veglia = (await this.ctx.storage.get('veglia')) || 0;
     if (!veglia) return;
     const min = Math.round((Date.now() - ((await this.ctx.storage.get('contatto')) || 0)) / 60000);
-    if (min < veglia || this.boards().length) {   // collegata adesso: nessun problema
+    const vive = this.vive();
+    if (min < veglia || vive.length) {   // collegata adesso: nessun problema
       await this.ctx.storage.setAlarm(Date.now() + Math.max(5, veglia - min) * 60000); return;
     }
+    for (const ws of this.boards()) { try { ws.close(1001, 'muta'); } catch (e) { /* */ } }   // collegamenti morti (es. powerbank scarico)
+    this.toApps('{"t":"net","board":false}');
     await this.ctx.storage.put('vegliaAvvisata', true);
     await this.notifica('Cucina: la scheda non si fa sentire', `Nessun contatto da ${min} minuti: batteria scarica, scheda spenta o Wi-Fi assente?`, true);
     await this.ctx.storage.setAlarm(Date.now() + 6 * 3600000);     // ripeto ogni 6 ore
@@ -373,12 +385,14 @@ export class Relay extends DurableObject {
     }
     if (path === '/tg/comando') {
       if (!(await this.tgChats()).some((p) => p.chat === d.chat)) return json({ text: 'Non sei più nell’elenco: chiedi un nuovo invito.' });
-      const online = this.boards().length > 0;
+      const online = this.vive().length > 0;
       if (d.cmd === '/stato') {
         const r = await this.ctx.storage.get('riepilogo');
         return json({ text: (online ? 'Scheda collegata.' : 'ATTENZIONE: la scheda non è collegata a Internet.') + (r ? '\n' + r : '') });
       }
       if (!online) return json({ text: 'La scheda non è collegata a Internet: niente foto adesso.' });
+      const pausa = ((await this.ctx.storage.get('cucina')) || {}).pausaFino || 0;
+      if (pausa > Date.now()) return json({ text: 'La telecamera è in pausa fino alle ' + oraItalia(pausa) + '.' });
       await this.ctx.storage.put('tgfoto', { chats: [d.chat], caption: 'Foto di adesso', ts: Date.now() });
       for (const b of this.boards()) { try { b.send('{"t":"c","c":"foto","v":1}'); } catch (e) { /* */ } }
       return json({ text: 'Scatto la foto…' });
@@ -394,7 +408,7 @@ export class Relay extends DurableObject {
     if (foto && persone.length) {
       const ts = (await this.ctx.storage.get('imgts')) || 0;
       const att = { chats: persone.map((p) => p.chat), caption: title, ts: Date.now() };
-      if (Date.now() - ts < 20000) await this.tgFoto(att);          // la foto e' gia' arrivata
+      if (foto === 'ultima' || Date.now() - ts < 20000) await this.tgFoto(att);   // la foto e' gia' arrivata
       else await this.ctx.storage.put('tgfoto', att);              // la mando appena arriva
     }
     return persone.length;
@@ -456,24 +470,150 @@ export class Relay extends DurableObject {
     if (!img || ora - ts > 20000) return manda({ errore: 'la foto non è arrivata' });
     conto.n++;
     await this.ctx.storage.put('visioneGiorno', conto);
-    const messages = [{ role: 'user', content: [{ type: 'text', text: VISIONE_DOMANDA },
+    const { v, errore } = await this.chiediVisione(img, VISIONE_MODELLI, VISIONE_DOMANDA, leggiVisione, 900);
+    if (!v) return manda({ errore: 'l’AI non ha risposto (' + errore + ')' });
+    v.ora = new Date().toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' });
+    v.oggi = conto.n;
+    manda(v);
+  }
+
+  // prova i modelli in ordine finche' uno da' una risposta leggibile: { v } oppure { errore }
+  async chiediVisione(img, modelli, domanda, leggi, max) {
+    const messages = [{ role: 'user', content: [{ type: 'text', text: domanda },
       { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + base64(img) } }] }];
     let errore = '';
-    for (const modello of VISIONE_MODELLI) {
+    for (const modello of modelli) {
       try {
         // inkling conta anche il ragionamento nascosto: gli serve piu' spazio
-        const extra = modello.includes('inkling') ? { reasoning_effort: 'none', max_tokens: 2500 } : { max_tokens: 900 };
-        const r = await this.env.AI.run(modello, { messages, temperature: 0.1, ...extra });
-        const v = leggiVisione(testoRisposta(r));
-        if (v) {
-          v.ora = new Date().toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome' });
-          v.oggi = conto.n;
-          return manda(v);
-        }
+        const extra = modello.includes('inkling') ? { reasoning_effort: 'none', max_tokens: 2500 }
+          : modello.includes('gemma') ? { max_completion_tokens: max, chat_template_kwargs: { enable_thinking: false } } : { max_tokens: max };
+        const v = leggi(testoRisposta(await this.env.AI.run(modello, { messages, temperature: 0.1, ...extra })));
+        if (v) return { v, errore: '' };
         errore = 'risposta non valida';
       } catch (e) { errore = String(e && e.message || e).slice(0, 160); }
     }
-    manda({ errore: 'l’AI non ha risposto (' + errore + ')' });
+    return { v: null, errore };
+  }
+
+  // ---- «Occhio in cucina» (app in /cucina/): le regole degli avvisi sono in cucina.js
+  async cucinaLeggi() {
+    const m = await this.ctx.storage.get(['cucina', 'cucinaCfg', 'cucinaEventi']);
+    return { st: m.get('cucina') || {}, cfg: { ...cucina.CFG_BASE, ...m.get('cucinaCfg') }, eventi: m.get('cucinaEventi') || [] };
+  }
+
+  // salva stato ed eventi, aggiorna il riepilogo per /stato e fa ricaricare le app aperte
+  async cucinaScrivi({ st, cfg, eventi }, nuovi = []) {
+    const ora = Date.now();
+    await this.ctx.storage.put({
+      cucina: st, cucinaCfg: cfg,
+      cucinaEventi: [...nuovi.map((testo) => ({ ts: ora, testo })).reverse(), ...eventi].slice(0, 60),
+      riepilogo: cucina.riassunto(st, cfg, ora).testo + (st.v && st.v.scena ? '\n' + st.v.scena : '') + (st.ts ? '\nUltimo controllo: ' + oraItalia(st.ts) : ''),
+    });
+    this.toApps('{"t":"cucina"}');
+  }
+
+  async cucinaStato() {
+    const { st, cfg, eventi } = await this.cucinaLeggi();
+    const ora = Date.now();
+    const giorno = new Date(ora).toISOString().slice(0, 10);
+    return { ora, online: this.vive().length > 0, cfg, eventi, riassunto: cucina.riassunto(st, cfg, ora),
+      visto: st.v || null, ts: st.ts || 0, persona: st.persona || 0, accesoDa: (st.vistoAcceso || 0) >= 2 ? st.accesoDa : 0,
+      pausaFino: st.pausaFino > ora ? st.pausaFino : 0, oggi: st.giorno === giorno ? st.oggi : 0,
+      imgts: (await this.ctx.storage.get('imgts')) || 0 };
+  }
+
+  // quello che la scheda deve sapere per decidere quando mandare una foto
+  cucinaOrdini(st, cfg, extra) {
+    const ora = Date.now();
+    const giorno = new Date(ora).toISOString().slice(0, 10);
+    const oggi = st.giorno === giorno ? st.oggi : 0;
+    return JSON.stringify({ t: 'c', c: 'cucina', v: { sempre: cucina.sempre(st), risparmia: oggi >= cfg.massimo,
+      pausa: Math.max(0, Math.ceil(((st.pausaFino || 0) - ora) / 1000)), ...extra } });
+  }
+
+  cucinaManda(st, cfg, extra) {
+    const m = this.cucinaOrdini(st, cfg, extra);
+    for (const b of this.boards()) { try { b.send(m); } catch (e) { /* */ } }
+  }
+
+  // la scheda si presenta (accensione o ricollegamento)
+  async cucinaCiao(avvio) {
+    const d = await this.cucinaLeggi();
+    await this.ctx.storage.put('veglia', cucina.VEGLIA);
+    await this.cucinaScrivi(d, avvio ? ['Scheda accesa'] : []);
+    await this.contatto();
+    this.cucinaManda(d.st, d.cfg);
+  }
+
+  async cucinaGuarda(ws) {
+    const inizio = Date.now();
+    const rispondi = (st, cfg, extra) => { try { ws.send(this.cucinaOrdini(st, cfg, extra)); } catch (e) { /* */ } };
+    let d = await this.cucinaLeggi();
+    if (d.st.pausaFino > inizio) return rispondi(d.st, d.cfg, { fatto: true });
+    if (inizio - (this.visioneUltima || 0) < 3000) return rispondi(d.st, d.cfg, { fatto: true, errore: 'troppo presto' });
+    this.visioneUltima = inizio;
+    const { img, ts } = await this.ultimaFoto();
+    let v = null;
+    let errore = '';
+    if (!this.env.AI) errore = 'Workers AI non è collegato al Worker';
+    else if (!img || inizio - ts > 20000) errore = 'la foto non è arrivata';
+    else {
+      // per confermare un pericolo guarda prima l'altro modello: un secondo parere vero
+      const modelli = d.st.pericolo ? [cucina.SCOUT, cucina.GEMMA] : [cucina.GEMMA, cucina.SCOUT];
+      ({ v, errore } = await this.chiediVisione(img, modelli, cucina.DOMANDA, cucina.leggi, 400));
+    }
+    // rileggo: mentre l'AI guardava possono essere cambiate impostazioni o pausa
+    d = await this.cucinaLeggi();
+    const ora = Date.now();
+    const r = v ? cucina.valuta(d.st, v, d.cfg, ora) : cucina.errore(d.st, errore, ora);
+    const giorno = new Date(ora).toISOString().slice(0, 10);
+    r.st.oggi = (r.st.giorno === giorno ? r.st.oggi || 0 : 0) + 1;
+    r.st.giorno = giorno;
+    await this.cucinaScrivi({ ...d, st: r.st }, r.eventi);
+    rispondi(r.st, d.cfg, { fatto: true, guarda: !!r.conferma, ...(v ? {} : { errore }) });
+    for (const a of r.avvisi) await this.notifica(a.titolo, a.testo, true, v ? 'ultima' : false);
+    await this.contatto();
+  }
+
+  async cucinaAzione({ azione, v }) {
+    const ora = Date.now();
+    const d = await this.cucinaLeggi();
+    if (azione === 'prova') return json(await this.notifica('Occhio in cucina: prova', 'Gli avvisi funzionano. Sotto trovi l’ultima foto.', true, 'ultima'));
+    if (azione === 'guarda') {
+      if (!this.vive().length) return json({ error: 'La scheda non è collegata' }, 409);
+      if (d.st.pausaFino > ora) return json({ error: 'La telecamera è in pausa' }, 409);
+      this.cucinaManda(d.st, d.cfg, { guarda: true });
+      return json(await this.cucinaStato());
+    }
+    if (azione === 'cfg') {
+      await this.cucinaScrivi({ ...d, cfg: cucina.pulisciCfg(d.cfg, v) });
+    } else if (azione === 'ci_sono') {
+      await this.cucinaScrivi({ ...d, st: cucina.ciSono(d.st, ora) }, ['Qualcuno dice «ci sono io»']);
+    } else if (azione === 'pausa') {
+      const min = Math.max(0, Math.min(720, Math.round(Number(v) || 0)));
+      // dopo la pausa si riparte da zero: quello che si vedeva prima e' vecchio
+      const st = { ...d.st, pausaFino: min ? ora + min * 60000 : 0, accesoDa: 0, vistoAcceso: 0, nonAcceso: 0, pericolo: 0, pericoloOk: false, avvisoFornello: 0, avvisoPericolo: 0 };
+      await this.cucinaScrivi({ ...d, st }, [min ? 'In pausa fino alle ' + oraItalia(st.pausaFino) : 'Pausa finita']);
+    } else return json({ error: 'azione sconosciuta' }, 400);
+    const dopo = await this.cucinaLeggi();
+    this.cucinaManda(dopo.st, dopo.cfg);
+    return json(await this.cucinaStato());
+  }
+
+  async ultimaFoto() {
+    const m = await this.ctx.storage.get(['img', 'imgts']);
+    return { img: m.get('img'), ts: m.get('imgts') || 0 };
+  }
+
+  // schede che si sono fatte sentire da poco: ogni scheda manda un ping ogni 20 s, ma se le manca
+  // la corrente di colpo il collegamento puo' risultare aperto ancora a lungo
+  vive() {
+    return this.boards().filter((ws) => {
+      const ping = this.ctx.getWebSocketAutoResponseTimestamp(ws);
+      const att = ws.deserializeAttachment();
+      const t = Math.max(ping ? ping.getTime() : 0, (att && att.t) || 0);
+      return !t || Date.now() - t < 90000;
+    });
   }
 
   boards() {
@@ -500,9 +640,14 @@ export class Relay extends DurableObject {
         return;
       }
       if (msg.includes('"vedi"')) {               // la scheda chiede di guardare la foto appena mandata
-        let ok = false;
-        try { ok = JSON.parse(msg).t === 'vedi'; } catch (e) { /* */ }
-        if (ok) { this.ctx.waitUntil(this.visione(ws)); return; }
+        let m = {};
+        try { m = JSON.parse(msg); } catch (e) { /* */ }
+        if (m.t === 'vedi') { this.ctx.waitUntil(m.modo === 'cucina' ? this.cucinaGuarda(ws) : this.visione(ws)); return; }
+      }
+      if (msg.includes('"cucina"')) {             // «Occhio in cucina» si presenta
+        let m = {};
+        try { m = JSON.parse(msg); } catch (e) { /* */ }
+        if (m.t === 'cucina') { await this.cucinaCiao(!!m.avvio); return; }
       }
       this.toApps(msg);
       if (msg.includes('notify') || msg.includes('"riepilogo"') || msg.includes('"veglia"')) {
