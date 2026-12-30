@@ -1,9 +1,9 @@
 # Occhio in cucina: programma per la scheda (app separata, si installa dalla pagina /cucina/).
 # Scheda: Freenove ESP32-S3 WROOM CAM, alimentata da un powerbank USB. Nessun sensore, nessun filo.
 #
-# Ogni 10 secondi la scheda scatta e confronta la foto con l'ultima analizzata, qui sulla scheda.
-# Manda la foto all'AI solo se e' cambiato qualcosa, o comunque ogni 10 minuti (2 con il fornello
-# acceso: lo decide il ponte). Regole, avvisi e impostazioni stanno nel ponte (src/cucina.js).
+# Ogni 4 secondi la scheda scatta e confronta la foto con l'ultima analizzata, qui sulla scheda.
+# Manda la foto all'AI solo se e' cambiato qualcosa, o comunque ogni 10 minuti (2 se c'e'
+# qualcuno: lo decide il ponte). Regole, avvisi e impostazioni stanno nel ponte (src/cucina.js).
 # Video in diretta: quando qualcuno lo accende dall'app manda i fotogrammi al ponte, che non li salva.
 # La scheda resta sempre sveglia: molti powerbank si spengono se il consumo e' troppo basso.
 from camera import Camera, PixelFormat, FrameSize
@@ -11,8 +11,8 @@ from machine import Pin
 import machine
 import asyncio, time
 
-VER = 4                  # versione del programma: l'app avvisa quando ce n'e' una nuova (app.js: VER)
-OGNI = 10                # secondi tra due scatti di confronto
+VER = 5                  # versione del programma: l'app avvisa quando ce n'e' una nuova (app.js: VER)
+OGNI = 4                 # secondi tra due scatti di confronto: pochi, per non perdere chi passa in fretta
 PAUSA_AI = 30            # secondi minimi tra due analisi per «e' cambiato qualcosa»
 QUALITA = 55             # JPEG delle foto: piu' bassa = piu' leggera da spedire (all'AI basta)
 ATTESA_AI = 120          # secondi massimi di attesa della risposta

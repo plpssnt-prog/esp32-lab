@@ -162,7 +162,7 @@ class Prove(unittest.TestCase):
 
     def test_si_ripresenta_dopo_una_caduta(self):
         l = gira({50: lambda l: setattr(l, 'ws_ok', False), 60: lambda l: setattr(l, 'ws_ok', True)}, 100)
-        self.assertEqual(l.ciao, [b'{"t":"cucina","ver":4,"avvio":"corrente"}', b'{"t":"cucina","ver":4}'])
+        self.assertEqual(l.ciao, [b'{"t":"cucina","ver":5,"avvio":"corrente"}', b'{"t":"cucina","ver":5}'])
 
     def test_motivo_della_partenza(self):
         ora[0] = 5000

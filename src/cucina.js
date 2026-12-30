@@ -1,17 +1,21 @@
 // «Occhio in cucina»: domanda per l'AI, lettura della risposta e regole degli avvisi.
 // Funzioni pure (niente rete ne' storage): si provano con «node --test test/*.test.mjs».
 
-export const CFG_BASE = { assenza: 10, fornello: true, massimo: 600, spazio: 200 };
-const LIMITI = { assenza: [3, 60], massimo: [50, 1500] };
+// entra: avviso quando arriva qualcuno (no | sempre | notte); nessuno: ore senza vedere nessuno (0 = mai)
+export const CFG_BASE = { entra: 'no', nessuno: 0, terra: true, massimo: 600, spazio: 200 };
+const LIMITI = { massimo: [50, 1500] };
+const AMMESSI = { entra: ['no', 'sempre', 'notte'], nessuno: [0, 3, 6, 12, 24] };
+const NOTTE = [22, 7];
 
 export const SPAZI = [0, 50, 200, 500];   // MB per l'archivio delle foto (0 = non conservare le nuove)
 export const GIORNI_FOTO = 30;
 export const VIDEO = 300;                 // secondi di video in diretta, poi si spegne da solo
 export const SEMPRE = 600;              // secondi: una foto all'AI anche se non cambia niente
-export const SEMPRE_ACCESO = 120;       // ... mentre il fornello risulta acceso
+export const SEMPRE_GENTE = 120;        // ... mentre c'e' qualcuno
+export const SEMPRE_VUOTA = 45;         // ... appena non si vede piu' nessuno: serve una seconda foto per crederci
 export const PARTENZE = { corrente: 'Scheda riaccesa: era mancata la corrente', riavvio: 'Scheda riavviata', programma: 'Programma avviato' };
 export const VEGLIA = 15;               // minuti di silenzio prima dell'avviso «non si fa sentire»
-const RIPETI_FORNELLO = 15 * 60000;
+const RIPETI_ENTRA = 10 * 60000;
 const RIPETI_PERICOLO = 5 * 60000;
 const CONFERMA_ENTRO = 3 * 60000;
 const ERRORI_AVVISO = 5;
@@ -19,15 +23,18 @@ const ERRORI_AVVISO = 5;
 export const GEMMA = '@cf/google/gemma-4-26b-a4b-it';
 export const SCOUT = '@cf/meta/llama-4-scout-17b-16e-instruct';
 
-export const DOMANDA = 'Foto di una piccola telecamera fissa in una cucina di casa. Serve per la sicurezza: guarda bene i fornelli. ' +
-  'Rispondi SOLO con un oggetto JSON, senza altro testo: {"persone": numero, "fornello": "acceso|spento|incerto", "fumo": "si|no|incerto", ' +
+export const DOMANDA = 'Foto di una telecamera fissa in una cucina di casa. Serve per sapere se ci sono persone e se stanno bene. ' +
+  'Rispondi SOLO con un oggetto JSON, senza altro testo: {"persone": numero, "anziani": numero, "a_terra": "si|no|incerto", "fumo": "si|no|incerto", ' +
   '"incendio": "si|no|incerto", "insolito": "testo", "visibile": "bene|male|no", "scena": "testo"}. ' +
-  'persone: quante persone vedi, anche parziali o di spalle. ' +
-  'fornello: "acceso" solo se vedi una fiamma o una piastra rossa; "spento" se vedi i fuochi senza fiamma; "incerto" se i fuochi non si vedono o sono coperti. ' +
+  'persone: quante persone vere ci sono nella stanza. Conta anche chi si vede solo in parte (mani, braccia, gambe, schiena) o al bordo della foto. ' +
+  'NON contare animali, quadri, fotografie, schermi, riflessi, vestiti appesi. ' +
+  'anziani: quante di queste persone sembrano avere più di 70 anni (capelli bianchi, viso, postura); 0 se non si capisce. ' +
+  'a_terra: "si" solo se una persona è sdraiata o caduta sul pavimento; chi è seduto, chinato o in ginocchio NON è a terra. ' +
   'fumo: "si" solo se c’è fumo vero nella stanza; il vapore di una pentola, i riflessi e la foto sfocata NON sono fumo. ' +
   'incendio: "si" solo se qualcosa brucia fuori dal fornello; la fiamma normale sotto una pentola NON è un incendio. ' +
-  'insolito: una frase breve solo per un possibile pericolo o danno (acqua a terra, persona a terra, oggetto che tocca la fiamma), altrimenti "". ' +
-  'visibile: "no" se la foto è nera o illeggibile. scena: una frase breve in italiano. Descrivi solo quello che si vede davvero.';
+  'insolito: una frase breve solo per un possibile danno (per esempio acqua sul pavimento), altrimenti "". ' +
+  'visibile: "no" se la foto è nera o illeggibile. ' +
+  'scena: una frase breve in italiano su cosa fanno le persone; se non c’è nessuno, su quello che si nota. Non dire chi sono. Descrivi solo quello che si vede davvero.';
 
 const scegli = (v, ammessi, altrimenti) => {
   const s = String(v ?? '').trim().toLowerCase().replace('ì', 'i');
@@ -41,10 +48,12 @@ export function leggi(testo) {
   try { d = JSON.parse(m[0]); } catch (e) {
     try { d = JSON.parse(m[0].replace(/\r?\n/g, ' ')); } catch (e2) { return null; }
   }
-  if (!('persone' in d) && !('fornello' in d)) return null;
+  if (!('persone' in d)) return null;
+  const persone = Math.max(0, Math.min(99, Math.round(Number(d.persone) || 0)));
   return {
-    persone: Math.max(0, Math.min(99, Math.round(Number(d.persone) || 0))),
-    fornello: scegli(d.fornello, ['acceso', 'spento', 'incerto'], 'incerto'),
+    persone,
+    anziani: Math.max(0, Math.min(persone, Math.round(Number(d.anziani) || 0))),   // solo un'impressione: nessun avviso dipende da qui
+    terra: scegli(d.a_terra, ['si', 'no', 'incerto'], 'incerto'),
     fumo: scegli(d.fumo, ['si', 'no', 'incerto'], 'incerto'),
     incendio: scegli(d.incendio, ['si', 'no', 'incerto'], 'incerto'),
     visibile: scegli(d.visibile, ['bene', 'male', 'no'], 'bene'),
@@ -53,24 +62,43 @@ export function leggi(testo) {
   };
 }
 
-export function pulisciCfg(vecchia, nuova) {
-  const c = { ...CFG_BASE, ...vecchia };
+export function pulisciCfg(vecchia, nuova = {}) {
+  const c = {};
+  for (const k of Object.keys(CFG_BASE)) c[k] = vecchia && k in vecchia ? vecchia[k] : CFG_BASE[k];
   for (const k of Object.keys(LIMITI)) {
-    const n = Math.round(Number(nuova && nuova[k]));
-    if (nuova && k in nuova && Number.isFinite(n)) c[k] = Math.max(LIMITI[k][0], Math.min(LIMITI[k][1], n));
+    const n = Math.round(Number(nuova[k]));
+    if (k in nuova && Number.isFinite(n)) c[k] = Math.max(LIMITI[k][0], Math.min(LIMITI[k][1], n));
   }
-  if (nuova && SPAZI.includes(nuova.spazio)) c.spazio = nuova.spazio;
-  if (nuova && 'fornello' in nuova) c.fornello = !!nuova.fornello;
+  for (const k of Object.keys(AMMESSI)) if (AMMESSI[k].includes(nuova[k])) c[k] = nuova[k];
+  if (SPAZI.includes(nuova.spazio)) c.spazio = nuova.spazio;
+  if ('terra' in nuova) c.terra = !!nuova.terra;
   return c;
 }
 
-const minuti = (ms) => Math.floor(ms / 60000);
-const daMin = (ms) => { const n = minuti(ms); return n === 1 ? '1 minuto' : n + ' minuti'; };
+// durata leggibile: «meno di un minuto», «1 minuto», «2 ore e 5 minuti»
+export function durata(ms) {
+  const min = Math.floor(ms / 60000);
+  if (min < 1) return 'meno di un minuto';
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return [h && (h === 1 ? '1 ora' : h + ' ore'), m && (m === 1 ? '1 minuto' : m + ' minuti')].filter(Boolean).join(' e ');
+}
 
-// da quanto il fornello e' acceso senza che si veda nessuno (ms), 0 se spento
-export function incustodito(st, ora) {
-  if (!st.accesoDa || (st.vistoAcceso || 0) < 2) return 0;
-  return Math.max(0, ora - Math.max(st.accesoDa, st.persona || 0));
+const italia = (ts, o) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', ...o }).format(ts);
+export const giornoItalia = (ts) => italia(ts, { year: 'numeric', month: '2-digit', day: '2-digit' });
+export function notte(ts) {
+  const h = Number(italia(ts, { hour: '2-digit', hourCycle: 'h23' }));
+  return h >= NOTTE[0] || h < NOTTE[1];
+}
+
+const quante = (n) => (n === 1 ? 'una persona' : n + ' persone');
+const eta = (v) => (!v.anziani ? '' : v.persone === 1 ? ', sembra una persona anziana' : v.anziani === 1 ? ', una sembra anziana' : ', ' + v.anziani + ' sembrano anziane');
+const NOMI = { fuoco: 'fuoco', fumo: 'fumo', terra: 'una persona a terra' };
+
+// visite e tempo di oggi, compresa quella in corso
+export function presenza(st, ora) {
+  const g = st.gente && st.gente.giorno === giornoItalia(ora) ? st.gente : { n: 0, ms: 0 };
+  return { n: g.n, ms: g.ms + (st.dentro ? Math.max(0, (st.persona || ora) - st.dentro) : 0) };
 }
 
 // Aggiorna lo stato con quello che ha visto l'AI.
@@ -81,53 +109,67 @@ export function valuta(prima, v, cfg, ora) {
   const eventi = [];
   let conferma = false;
   if (prima.avvisoErrori) { st.avvisoErrori = false; eventi.push('L’AI risponde di nuovo'); }
+  if (!st.da) st.da = ora;                      // da quando si guarda (per «nessuno da N ore»)
 
-  if (v.persone > 0) st.persona = ora;
-
-  // ---- fornello: un solo sguardo puo' sbagliare, quindi ne servono due per crederci
-  if (v.fornello === 'acceso') {
-    st.nonAcceso = 0;
-    st.vistoAcceso = (prima.vistoAcceso || 0) + 1;
-    if (!prima.accesoDa) st.accesoDa = ora;
-    if (st.vistoAcceso === 2) eventi.push('Fornello acceso');
-  } else if (prima.accesoDa) {
-    // «incerto» con qualcuno davanti non conta: probabilmente copre la fiamma
-    if (v.fornello === 'spento') st.nonAcceso = (prima.nonAcceso || 0) + 1.5;
-    else if (!v.persone && v.visibile === 'bene') st.nonAcceso = (prima.nonAcceso || 0) + 1;
-    if (st.nonAcceso >= 3) {
-      if ((prima.vistoAcceso || 0) >= 2) eventi.push('Fornello spento dopo ' + daMin(ora - prima.accesoDa));
-      st.accesoDa = 0; st.vistoAcceso = 0; st.nonAcceso = 0; st.avvisoFornello = 0;
+  // ---- persone: chi entra si annota subito, chi esce solo dopo due foto senza nessuno
+  const oggi = giornoItalia(ora);
+  const gente = prima.gente && prima.gente.giorno === oggi ? prima.gente : { giorno: oggi, n: prima.dentro ? 1 : 0, ms: 0 };
+  st.gente = gente;
+  if (v.persone > 0) {
+    st.persona = ora; st.vuote = 0;
+    if (!prima.dentro) {
+      st.dentro = ora; st.max = v.persone;
+      st.gente = { ...gente, n: gente.n + 1 };
+      eventi.push((v.persone === 1 ? 'È entrato qualcuno' : 'Sono entrate ' + quante(v.persone)) + eta(v));
+      if ((cfg.entra === 'sempre' || (cfg.entra === 'notte' && notte(ora))) && ora - (prima.avvisoEntra || 0) >= RIPETI_ENTRA) {
+        st.avvisoEntra = ora;
+        avvisi.push({ titolo: v.persone === 1 ? 'Cucina: è entrato qualcuno' : 'Cucina: sono entrate ' + quante(v.persone), testo: v.scena });
+      }
+    } else if (v.persone > (prima.max || 1)) {
+      st.max = v.persone;
+      eventi.push('Ora sono in ' + v.persone);
+    }
+    if (prima.avvisoNessuno) { st.avvisoNessuno = false; eventi.push('Rivedo qualcuno'); }
+  } else if (v.visibile !== 'no') {            // al buio non si puo' dire che non c'e' nessuno
+    if (prima.dentro) {
+      st.vuote = (prima.vuote || 0) + 1;
+      if (st.vuote >= 2) {
+        const ms = Math.max(0, (prima.persona || ora) - prima.dentro);
+        eventi.push('Cucina vuota, qualcuno c’è stato per ' + durata(ms));
+        st.gente = { ...gente, ms: gente.ms + ms };
+        st.dentro = 0; st.vuote = 0; st.max = 0;
+      }
+    }
+    const da = Math.max(st.persona || 0, st.da);
+    if (cfg.nessuno && !st.dentro && !prima.avvisoNessuno && ora - da >= cfg.nessuno * 3600000) {
+      st.avvisoNessuno = true;
+      eventi.push('AVVISO: nessuno in cucina da ' + durata(ora - da));
+      avvisi.push({ titolo: 'Cucina: non vedo nessuno da ' + durata(ora - da), testo: v.scena });
     }
   }
 
-  // ---- fumo o fuoco: si avvisa solo se lo conferma una seconda foto
-  const pericolo = v.incendio === 'si' ? 'fuoco' : v.fumo === 'si' ? 'fumo' : '';
+  // ---- fumo, fuoco o persona a terra: si avvisa solo se lo conferma una seconda foto
+  const pericolo = v.incendio === 'si' ? 'fuoco' : v.fumo === 'si' ? 'fumo' : cfg.terra && v.terra === 'si' && v.persone > 0 ? 'terra' : '';
   if (pericolo) {
-    const confermato = prima.pericolo && (prima.pericoloOk || ora - prima.pericolo <= CONFERMA_ENTRO);
+    const stesso = (prima.tipo === 'terra') === (pericolo === 'terra');
+    const confermato = prima.pericolo && stesso && (prima.pericoloOk || ora - prima.pericolo <= CONFERMA_ENTRO);
+    st.tipo = pericolo;
     if (!confermato) {
-      st.pericolo = ora; st.pericoloOk = false;
+      st.pericolo = ora; st.pericoloOk = false; st.avvisoPericolo = 0;
       conferma = true;
-      eventi.push('Forse c’è ' + pericolo + ': controllo con un’altra foto');
+      eventi.push('Forse c’è ' + NOMI[pericolo] + ': controllo con un’altra foto');
     } else {
       st.pericoloOk = true;
       if (!prima.avvisoPericolo || ora - prima.avvisoPericolo >= RIPETI_PERICOLO) {
         st.avvisoPericolo = ora;
-        eventi.push('ALLARME: vedo ' + pericolo);
-        avvisi.push({ titolo: 'Cucina: vedo ' + pericolo + '!', testo: v.scena || 'Guarda subito la foto.' });
+        eventi.push('ALLARME: vedo ' + NOMI[pericolo]);
+        avvisi.push({ titolo: 'Cucina: vedo ' + NOMI[pericolo] + '!', testo: v.scena || 'Guarda subito la foto.' });
       }
     }
   } else if (prima.pericolo) {
-    eventi.push(prima.pericoloOk ? 'Non vedo più fumo o fuoco' : 'Falso allarme: niente fumo o fuoco');
-    st.pericolo = 0; st.pericoloOk = false; st.avvisoPericolo = 0;
-  }
-
-  // ---- fornello acceso e nessuno in vista
-  if (v.persone > 0) st.avvisoFornello = 0;
-  const solo = incustodito(st, ora);
-  if (cfg.fornello && solo >= cfg.assenza * 60000 && (!st.avvisoFornello || ora - st.avvisoFornello >= RIPETI_FORNELLO)) {
-    st.avvisoFornello = ora;
-    eventi.push('AVVISO: fornello acceso, nessuno da ' + daMin(solo));
-    avvisi.push({ titolo: 'Cucina: fornello acceso e nessuno in vista', testo: `Non vedo nessuno da ${daMin(solo)}. ${v.scena}`.trim() });
+    const cosa = prima.tipo === 'terra' ? 'nessuno a terra' : 'niente fumo o fuoco';
+    eventi.push(prima.pericoloOk ? 'Allarme finito: ' + cosa : 'Falso allarme: ' + cosa);
+    st.pericolo = 0; st.pericoloOk = false; st.avvisoPericolo = 0; st.tipo = '';
   }
 
   if (v.insolito && v.insolito !== prima.insolito) eventi.push('Insolito: ' + v.insolito);
@@ -148,25 +190,30 @@ export function errore(prima, testo, ora) {
   return { st, avvisi, eventi };
 }
 
-// l'utente dice «ci sono io»: riparte il conto dei minuti senza nessuno
-export const ciSono = (st, ora) => ({ ...st, persona: ora, avvisoFornello: 0 });
+// pausa (fino = quando finisce, 0 = finisce adesso): dopo si riparte da zero, quello che si vedeva prima e' vecchio
+export function pausa(prima, fino, ora) {
+  const st = { ...prima, pausaFino: fino, da: fino || ora, dentro: 0, vuote: 0, max: 0, persona: prima.persona || 0,
+    avvisoNessuno: false, pericolo: 0, pericoloOk: false, avvisoPericolo: 0, tipo: '' };
+  if (prima.dentro) {
+    const oggi = giornoItalia(ora);
+    st.gente = { giorno: oggi, n: prima.gente && prima.gente.giorno === oggi ? prima.gente.n : 1, ms: presenza(prima, ora).ms };
+  }
+  return st;
+}
 
 // con un sospetto aperto si riguarda spesso, anche se la foto di conferma non e' riuscita
-export const sempre = (st) => (st.pericolo ? 30 : st.accesoDa ? SEMPRE_ACCESO : SEMPRE);
+export const sempre = (st) => (st.pericolo ? 30 : st.dentro ? (st.vuote ? SEMPRE_VUOTA : SEMPRE_GENTE) : SEMPRE);
 
 // una frase per l'app e per /stato su Telegram, con il livello: ok | attenzione | allarme | muto
 export function riassunto(st, cfg, ora) {
   if (st.pausaFino > ora) return { livello: 'muto', testo: 'In pausa' };
   if (!st.v) return { livello: 'muto', testo: 'Nessun controllo ancora' };
   const v = st.v;
-  if (st.pericoloOk) return { livello: 'allarme', testo: v.incendio === 'si' ? 'Vedo fuoco!' : 'Vedo fumo!' };
+  if (st.pericoloOk) return { livello: 'allarme', testo: 'Vedo ' + (NOMI[st.tipo] || 'fumo') + '!' };
   if (st.avvisoErrori) return { livello: 'attenzione', testo: 'L’AI non risponde: cucina non controllata' };
-  const solo = incustodito(st, ora);
-  if (cfg.fornello && solo >= cfg.assenza * 60000) return { livello: 'allarme', testo: 'Fornello acceso, nessuno da ' + daMin(solo) };
-  if (st.pericolo) return { livello: 'attenzione', testo: 'Sto ricontrollando: forse c’è fumo' };
+  if (st.pericolo) return { livello: 'attenzione', testo: 'Sto ricontrollando: forse c’è ' + (NOMI[st.tipo] || 'fumo') };
   if (v.visibile === 'no') return { livello: 'attenzione', testo: 'È buio o l’obiettivo è coperto: non vedo la cucina' };
-  const gente = v.persone ? (v.persone === 1 ? 'c’è una persona' : 'ci sono ' + v.persone + ' persone') : 'nessuno in vista';
-  if ((st.vistoAcceso || 0) >= 2) return { livello: v.persone ? 'ok' : 'attenzione', testo: 'Fornello acceso, ' + gente };
-  if (v.fornello === 'spento') return { livello: 'ok', testo: 'Fornello spento, ' + gente };
-  return { livello: 'ok', testo: gente[0].toUpperCase() + gente.slice(1) };
+  if (v.persone) return { livello: 'ok', testo: (v.persone === 1 ? 'C’è una persona in cucina' : 'Ci sono ' + v.persone + ' persone in cucina') + (v.anziani && v.persone === 1 ? ', sembra anziana' : eta(v)) };
+  if (st.avvisoNessuno) return { livello: 'attenzione', testo: 'Nessuno in cucina da ' + durata(ora - Math.max(st.persona || 0, st.da || 0)) };
+  return { livello: 'ok', testo: 'Nessuno in cucina' };
 }

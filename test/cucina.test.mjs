@@ -1,84 +1,88 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { leggi, valuta, errore, ciSono, pulisciCfg, riassunto, sempre, CFG_BASE, SEMPRE, SEMPRE_ACCESO } from '../src/cucina.js';
+import { leggi, valuta, errore, pausa, presenza, pulisciCfg, riassunto, sempre, durata, notte, CFG_BASE, SEMPRE, SEMPRE_GENTE, SEMPRE_VUOTA } from '../src/cucina.js';
 
 const M = 60000;
-const T0 = 1_800_000_000_000;
-const vista = (o = {}) => ({ persone: 0, fornello: 'spento', fumo: 'no', incendio: 'no', visibile: 'bene', insolito: '', scena: 'cucina', ...o });
+const T0 = Date.UTC(2027, 0, 15, 9);          // le 10 di mattina in Italia
+const vista = (o = {}) => ({ persone: 0, anziani: 0, terra: 'no', fumo: 'no', incendio: 'no', visibile: 'bene', insolito: '', scena: 'cucina', ...o });
 // fa scorrere una lista di [minuto, vista] e raccoglie tutto
-function scorri(passi, cfg = CFG_BASE, st = {}) {
+function scorri(passi, cfg = CFG_BASE, st = {}, t0 = T0) {
   const avvisi = []; const eventi = []; let conferma;
   for (const [min, o] of passi) {
-    const r = valuta(st, vista(o), cfg, T0 + min * M);
+    const r = valuta(st, vista(o), cfg, t0 + min * M);
     st = r.st; conferma = r.conferma;
     avvisi.push(...r.avvisi.map((a) => ({ ...a, min }))); eventi.push(...r.eventi);
   }
   return { st, avvisi, eventi, conferma };
 }
-const acceso = { fornello: 'acceso' };
+const uno = { persone: 1 };
 
 test('legge la risposta anche dentro ```json e con valori strani', () => {
-  const v = leggi('```json\n{"persone": "2", "fornello": "ACCESO", "fumo": "sì", "incendio": "boh", "scena": "x"}\n```');
-  assert.equal(v.persone, 2); assert.equal(v.fornello, 'acceso'); assert.equal(v.fumo, 'si'); assert.equal(v.incendio, 'incerto');
+  const v = leggi('```json\n{"persone": "2", "anziani": 5, "a_terra": "NO", "fumo": "sì", "incendio": "boh", "scena": "x"}\n```');
+  assert.equal(v.persone, 2); assert.equal(v.anziani, 2); assert.equal(v.terra, 'no'); assert.equal(v.fumo, 'si'); assert.equal(v.incendio, 'incerto');
   assert.equal(leggi('non lo so'), null);
   assert.equal(leggi('{"altro":1}'), null);
 });
 
-test('fornello acceso senza nessuno: avvisa dopo i minuti impostati e poi ogni 15', () => {
-  const passi = []; for (let m = 0; m <= 28; m += 2) passi.push([m, acceso]);
-  const r = scorri(passi);
-  assert.deepEqual(r.avvisi.map((a) => a.min), [10, 26]);
+test('entrata subito, uscita dopo due foto vuote, con la durata', () => {
+  const r = scorri([[0, {}], [5, uno], [7, uno], [9, { persone: 2 }], [35, uno], [36, {}], [37, {}]]);
+  assert.deepEqual(r.eventi, ['È entrato qualcuno', 'Ora sono in 2', 'Cucina vuota, qualcuno c’è stato per 30 minuti']);
+  assert.equal(r.st.dentro, 0);
+  assert.deepEqual(presenza(r.st, T0 + 40 * M), { n: 1, ms: 30 * M });
+  assert.equal(r.avvisi.length, 0);           // gli avvisi di entrata sono spenti finche' non si scelgono
 });
 
-test('se c’è qualcuno non avvisa; il conto parte da quando esce', () => {
-  const r = scorri([[0, { ...acceso, persone: 1 }], [8, { ...acceso, persone: 1 }], [12, acceso], [16, acceso], [18, acceso]]);
-  assert.deepEqual(r.avvisi.map((a) => a.min), [18]);
+test('una sola foto vuota non chiude la visita, il buio neanche', () => {
+  const r = scorri([[0, uno], [1, {}], [2, uno], [3, { visibile: 'no' }], [4, { visibile: 'no' }], [5, { visibile: 'no' }]]);
+  assert.equal(r.st.dentro, T0); assert.equal(r.eventi.length, 1);
 });
 
-test('un solo «acceso» sbagliato non basta per avvisare', () => {
-  assert.equal(scorri([[0, acceso], [3, {}], [5, {}], [20, {}]]).avvisi.length, 0);
+test('presenza: conta anche la visita in corso e a mezzanotte riparte', () => {
+  const r = scorri([[0, uno], [10, uno]]);
+  assert.deepEqual(presenza(r.st, T0 + 10 * M), { n: 1, ms: 10 * M });
+  const d = scorri([[0, uno], [1, {}], [2, {}]]).st;
+  assert.deepEqual(presenza(d, T0 + 24 * 60 * M), { n: 0, ms: 0 });
 });
 
-test('un solo «spento» sbagliato non azzera il conto', () => {
-  assert.equal(scorri([[0, acceso], [2, acceso], [4, {}], [6, acceso], [10, acceso]]).avvisi.length, 1);
+test('avviso di entrata: sempre, solo di notte, e non a raffica', () => {
+  const giro = [[0, uno], [1, {}], [2, {}], [3, uno], [4, {}], [5, {}], [15, uno]];
+  assert.deepEqual(scorri(giro, { ...CFG_BASE, entra: 'sempre' }).avvisi.map((a) => a.min), [0, 15]);
+  assert.equal(scorri([[0, uno]], { ...CFG_BASE, entra: 'notte' }).avvisi.length, 0);
+  assert.equal(scorri([[0, uno]], { ...CFG_BASE, entra: 'notte' }, {}, T0 + 13 * 60 * M).avvisi.length, 1);
 });
 
-test('«incerto» ripetuto a cucina vuota chiude il fornello, con una persona davanti no', () => {
-  const inc = { fornello: 'incerto' };
-  assert.equal(scorri([[0, acceso], [1, acceso], [2, inc], [3, inc], [4, inc]]).st.accesoDa, 0);
-  const p = { ...inc, persone: 1 };
-  assert.ok(scorri([[0, acceso], [1, acceso], [2, p], [3, p], [4, p]]).st.accesoDa);
+test('notte in ora italiana, inverno ed estate', () => {
+  assert.equal(notte(Date.UTC(2027, 0, 15, 21)), true); assert.equal(notte(Date.UTC(2027, 0, 15, 20, 59)), false);
+  assert.equal(notte(Date.UTC(2027, 6, 15, 20)), true); assert.equal(notte(Date.UTC(2027, 6, 15, 5)), false);
+});
+
+test('nessuno da N ore: un avviso solo, poi si riarma', () => {
+  const cfg = { ...CFG_BASE, nessuno: 3 }; const passi = [[0, uno], [1, {}], [2, {}]];
+  for (let m = 10; m <= 400; m += 10) passi.push([m, {}]);
+  passi.push([410, uno], [411, {}], [412, {}], [600, {}]);
+  const r = scorri(passi, cfg);
+  assert.deepEqual(r.avvisi.map((a) => a.min), [180, 600]);
+  assert.ok(r.eventi.includes('Rivedo qualcuno'));
+  assert.equal(scorri([[0, {}], [100, {}]], cfg).avvisi.length, 0);     // appena accesa: conta da quando guarda
+  assert.equal(scorri(passi).avvisi.length, 0);
+});
+
+test('persona a terra: serve la conferma, si può spegnere', () => {
+  const t = { persone: 1, terra: 'si' };
+  assert.equal(scorri([[0, t]]).conferma, true); assert.equal(scorri([[0, t]]).avvisi.length, 0);
+  assert.equal(scorri([[0, t], [0.5, t]]).avvisi[0].titolo, 'Cucina: vedo una persona a terra!');
+  assert.equal(scorri([[0, t], [0.5, uno]]).eventi.at(-1), 'Falso allarme: nessuno a terra');
+  assert.equal(scorri([[0, t], [0.5, t]], { ...CFG_BASE, terra: false }).avvisi.length, 0);
+  assert.equal(scorri([[0, { fumo: 'si' }], [0.5, t]]).avvisi.length, 0);   // un sospetto non ne conferma un altro
 });
 
 test('fumo: prima chiede conferma, poi avvisa, poi ripete ogni 5 minuti', () => {
   const f = { fumo: 'si' };
-  const uno = scorri([[0, f]]);
-  assert.equal(uno.avvisi.length, 0); assert.equal(uno.conferma, true);
-  const r = scorri([[0, f], [0.2, f], [2, f], [5.3, f]]);
-  assert.deepEqual(r.avvisi.map((a) => a.min), [0.2, 5.3]);
-});
-
-test('fumo non confermato: falso allarme, nessun avviso', () => {
-  const r = scorri([[0, { fumo: 'si' }], [0.2, {}], [30, { fumo: 'si' }]]);
-  assert.equal(r.avvisi.length, 0);
-  assert.ok(r.eventi.some((e) => e.startsWith('Falso allarme')));
-});
-
-test('due sospetti lontani tra loro non si confermano a vicenda', () => {
-  assert.equal(scorri([[0, { fumo: 'si' }], [10, { fumo: 'si' }]]).avvisi.length, 0);
-});
-
-test('l’avviso del fornello si può spegnere, quello del fuoco no', () => {
-  const cfg = { ...CFG_BASE, fornello: false };
-  assert.equal(scorri([[0, acceso], [2, acceso], [30, acceso]], cfg).avvisi.length, 0);
-  assert.equal(scorri([[0, { incendio: 'si' }], [0.1, { incendio: 'si' }]], cfg).avvisi.length, 1);
-});
-
-test('«ci sono io» fa ripartire il conto', () => {
-  const { st } = scorri([[0, acceso], [2, acceso], [10, acceso]]);
-  const dopo = ciSono(st, T0 + 11 * M);
-  assert.equal(valuta(dopo, vista(acceso), CFG_BASE, T0 + 15 * M).avvisi.length, 0);
-  assert.equal(valuta(dopo, vista(acceso), CFG_BASE, T0 + 21 * M).avvisi.length, 1);
+  assert.equal(scorri([[0, f]]).avvisi.length, 0); assert.equal(scorri([[0, f]]).conferma, true);
+  assert.deepEqual(scorri([[0, f], [0.2, f], [2, f], [5.3, f]]).avvisi.map((a) => a.min), [0.2, 5.3]);
+  assert.equal(scorri([[0, f], [0.2, { incendio: 'si' }]]).avvisi.length, 1);
+  assert.equal(scorri([[0, f], [10, f]]).avvisi.length, 0);
+  assert.equal(scorri([[0, f], [0.2, {}]]).eventi.at(-1), 'Falso allarme: niente fumo o fuoco');
 });
 
 test('AI muta: un solo avviso, poi si riparte', () => {
@@ -89,18 +93,38 @@ test('AI muta: un solo avviso, poi si riparte', () => {
   assert.equal(r.st.avvisoErrori, false); assert.equal(r.st.errori, 0);
 });
 
-test('impostazioni nei limiti e controlli più fitti a fornello acceso', () => {
-  assert.deepEqual(pulisciCfg({}, { assenza: 1, massimo: 99999, fornello: 0, altro: 5 }), { assenza: 3, massimo: 1500, fornello: false, spazio: 200 });
-  assert.deepEqual(pulisciCfg({}, { assenza: 'x', spazio: 9999 }), CFG_BASE);
-  assert.equal(pulisciCfg({}, { spazio: 0 }).spazio, 0);
-  assert.equal(sempre({}), SEMPRE); assert.equal(sempre({ pericolo: 1, accesoDa: 1 }), 30); assert.equal(sempre({ accesoDa: 1 }), SEMPRE_ACCESO);
+test('pausa: chiude la visita e il conto di «nessuno» riparte dalla fine', () => {
+  const { st } = scorri([[0, uno], [20, uno]]);
+  const p = pausa(st, T0 + 300 * M, T0 + 21 * M);
+  assert.equal(p.dentro, 0); assert.deepEqual(presenza(p, T0 + 21 * M), { n: 1, ms: 20 * M });
+  const cfg = { ...CFG_BASE, nessuno: 3 };
+  assert.equal(valuta(p, vista(), cfg, T0 + 310 * M).avvisi.length, 0);
+  assert.equal(valuta(p, vista(), cfg, T0 + 481 * M).avvisi.length, 1);
 });
 
-test('riassunto', () => {
+test('impostazioni: valori ammessi, e quelle vecchie sul fornello spariscono', () => {
+  assert.deepEqual(pulisciCfg({ assenza: 10, fornello: true, massimo: 300, spazio: 50 }), { ...CFG_BASE, massimo: 300, spazio: 50 });
+  assert.deepEqual(pulisciCfg(undefined), CFG_BASE);
+  assert.deepEqual(pulisciCfg({}, { entra: 'x', nessuno: 5, spazio: 9999, massimo: 99999, terra: 0 }), { ...CFG_BASE, massimo: 1500, terra: false });
+  assert.deepEqual(pulisciCfg({}, { entra: 'notte', nessuno: 6, spazio: 0 }), { ...CFG_BASE, entra: 'notte', nessuno: 6, spazio: 0 });
+});
+
+test('ogni quanto guardare', () => {
+  assert.equal(sempre({}), SEMPRE); assert.equal(sempre({ dentro: 1 }), SEMPRE_GENTE);
+  assert.equal(sempre({ dentro: 1, vuote: 1 }), SEMPRE_VUOTA); assert.equal(sempre({ dentro: 1, pericolo: 1 }), 30);
+});
+
+test('frasi', () => {
+  const dice = (passi, min = 0, cfg) => riassunto(scorri(passi, cfg).st, cfg || CFG_BASE, T0 + min * M);
   assert.equal(riassunto({}, CFG_BASE, T0).livello, 'muto');
-  assert.equal(riassunto(scorri([[0, {}]]).st, CFG_BASE, T0).testo, 'Fornello spento, nessuno in vista');
-  const { st } = scorri([[0, acceso], [2, acceso]]);
-  assert.equal(riassunto(st, CFG_BASE, T0 + 3 * M).livello, 'attenzione');
-  assert.equal(riassunto(st, CFG_BASE, T0 + 12 * M).livello, 'allarme');
-  assert.equal(riassunto({ ...st, pausaFino: T0 + 99 * M }, CFG_BASE, T0).testo, 'In pausa');
+  assert.equal(dice([[0, {}]]).testo, 'Nessuno in cucina');
+  assert.equal(dice([[0, uno]]).testo, 'C’è una persona in cucina');
+  assert.equal(dice([[0, { persone: 1, anziani: 1 }]]).testo, 'C’è una persona in cucina, sembra anziana');
+  assert.equal(dice([[0, { persone: 3, anziani: 1 }]]).testo, 'Ci sono 3 persone in cucina, una sembra anziana');
+  assert.equal(dice([[0, { persone: 1, terra: 'si' }], [0.5, { persone: 1, terra: 'si' }]]).livello, 'allarme');
+  assert.equal(durata(0), 'meno di un minuto'); assert.equal(durata(61 * M), '1 ora e 1 minuto'); assert.equal(durata(120 * M), '2 ore');
+  // stato salvato dalla versione che guardava il fornello
+  const vecchio = { v: { persone: 0, fornello: 'spento', fumo: 'no', incendio: 'no', visibile: 'bene', scena: 'x' }, ts: T0 - M, persona: T0 - 5 * M, accesoDa: 0 };
+  assert.equal(riassunto(vecchio, CFG_BASE, T0).testo, 'Nessuno in cucina');
+  assert.equal(valuta(vecchio, vista(uno), CFG_BASE, T0).eventi[0], 'È entrato qualcuno');
 });

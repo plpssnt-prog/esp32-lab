@@ -4,7 +4,7 @@ import { Conn, support } from '../js/conn.js';
 
 const $ = (id) => document.getElementById(id);
 const PROGETTO = { id: 'occhio_cucina', title: 'Occhio in cucina' };
-const VER = 4;                  // come VER in scheda.py
+const VER = 5;                  // come VER in scheda.py
 const BASE = '1.9.5';           // runtime (board/main.py) consigliato
 const conn = new Conn();        // via Internet: stato, foto, video
 const vicina = new Conn();      // cavo USB o Bluetooth: solo per installare
@@ -45,6 +45,11 @@ function fa(ts) {
   return data(ts);
 }
 
+function tempo(ms) {
+  const min = Math.max(1, Math.round(ms / 60000));
+  return min < 60 ? min + ' min' : Math.floor(min / 60) + ' h' + (min % 60 ? ' ' + (min % 60) + ' min' : '');
+}
+
 // ---------------------------------------------------------------- schermata
 function disegna() {
   const s = stato;
@@ -60,8 +65,9 @@ function disegna() {
   $('scena').textContent = muta ? (s.ts ? 'Ultimo controllo: ' + fa(s.ts) + '. Powerbank scarico o Wi-Fi assente?' : 'Accendi la scheda e installa il programma dalla sezione «Scheda».')
     : pausa ? 'La telecamera non scatta foto.' : s.visto ? s.visto.scena : '';
 
-  $('fornello').textContent = s.accesoDa ? 'Acceso dalle ' + data(s.accesoDa) : s.visto ? { acceso: 'Forse acceso', spento: 'Spento', incerto: 'Non si vede' }[s.visto.fornello] : '–';
-  $('persona').textContent = s.persona ? fa(s.persona) : '–';
+  $('personaT').textContent = s.dentro ? 'Qualcuno in cucina dalle' : 'Ultima persona vista';
+  $('persona').textContent = s.dentro ? data(s.dentro) : s.persona ? fa(s.persona) : '–';
+  $('presenza').textContent = s.presenza.n ? (s.presenza.n === 1 ? '1 volta' : s.presenza.n + ' volte') + ', ' + tempo(s.presenza.ms) : 'Nessuno';
   $('controllo').textContent = s.ts ? fa(s.ts) : '–';
   $('oggi').textContent = s.oggi;
   $('guarda').disabled = muta || pausa;
@@ -89,8 +95,9 @@ function disegna() {
   }) : [Object.assign(document.createElement('li'), { textContent: 'Ancora niente.' })]));
 
   if (!document.activeElement || !document.activeElement.id.startsWith('cfg')) {
-    $('cfgFornello').checked = s.cfg.fornello;
-    $('cfgAssenza').value = s.cfg.assenza;
+    $('cfgEntra').value = s.cfg.entra;
+    $('cfgNessuno').value = s.cfg.nessuno;
+    $('cfgTerra').checked = s.cfg.terra;
     $('cfgMassimo').value = s.cfg.massimo;
     $('cfgSpazio').value = s.cfg.spazio;
     etichette();
@@ -102,7 +109,6 @@ function disegna() {
 }
 
 function etichette() {
-  $('outAssenza').textContent = $('cfgAssenza').value;
   $('outMassimo').textContent = $('cfgMassimo').value;
 }
 
@@ -215,7 +221,7 @@ const urlFoto = (ts) => indirizzo('cucina/foto', '&ts=' + ts);
 async function archivioCarica(daCapo) {
   if (daCapo) archivio.foto = [];
   const ultima = archivio.foto.at(-1);
-  const r = await fetch(indirizzo('cucina/foto', ($('soloImp').checked ? '&imp=1' : '') + (ultima ? '&prima=' + ultima.ts : '')), { cache: 'no-store' });
+  const r = await fetch(indirizzo('cucina/foto', ($('quali').value ? `&${$('quali').value}=1` : '') + (ultima ? '&prima=' + ultima.ts : '')), { cache: 'no-store' });
   if (!r.ok) throw new Error('Non riesco a leggere l’archivio');
   const j = await r.json();
   archivio.foto.push(...j.foto);
@@ -251,7 +257,7 @@ function archivioApri(i) {
 }
 
 $('archivio').addEventListener('toggle', () => { if ($('archivio').open) archivioCarica(true).catch((e) => messaggio(e.message)); });
-$('soloImp').addEventListener('change', () => archivioCarica(true).catch((e) => messaggio(e.message)));
+$('quali').addEventListener('change', () => archivioCarica(true).catch((e) => messaggio(e.message)));
 $('prima').addEventListener('click', () => archivioApri(archivio.i + 1));
 $('dopo').addEventListener('click', () => archivioApri(archivio.i - 1));
 $('chiudi').addEventListener('click', () => $('grande').close());
@@ -266,7 +272,6 @@ const azione = (id, fn) => $(id).addEventListener('click', async () => {
 const manda = async (nome, v) => applica(await api('cucina', { azione: nome, v }));
 
 azione('guarda', async () => { await manda('guarda'); messaggio('Scatto una foto: tra pochi secondi la vedi qui.'); });
-azione('ciSono', async () => { await manda('ci_sono'); messaggio('Va bene: il conto dei minuti senza nessuno riparte da adesso.'); });
 azione('video', async () => {
   if (video.fino) { videoFerma(); return; }
   if (!conn.kind) await collega();
@@ -303,11 +308,11 @@ $('pausa').addEventListener('change', async (e) => {
   e.target.value = '';
   try { if (v) await manda('pausa', v); } catch (err) { messaggio(err.message); }
 });
-for (const id of ['cfgAssenza', 'cfgMassimo']) $(id).addEventListener('input', etichette);
-for (const id of ['cfgAssenza', 'cfgMassimo', 'cfgFornello']) {
+$('cfgMassimo').addEventListener('input', etichette);
+for (const id of ['cfgEntra', 'cfgNessuno', 'cfgTerra', 'cfgMassimo']) {
   $(id).addEventListener('change', async () => {
     try {
-      await manda('cfg', { assenza: Number($('cfgAssenza').value), massimo: Number($('cfgMassimo').value), fornello: $('cfgFornello').checked });
+      await manda('cfg', { entra: $('cfgEntra').value, nessuno: Number($('cfgNessuno').value), terra: $('cfgTerra').checked, massimo: Number($('cfgMassimo').value) });
     } catch (e) { messaggio(e.message); }
   });
 }

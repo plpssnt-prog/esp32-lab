@@ -499,7 +499,7 @@ export class Relay extends DurableObject {
   // ---- «Occhio in cucina» (app in /cucina/): le regole degli avvisi sono in cucina.js
   async cucinaLeggi() {
     const m = await this.ctx.storage.get(['cucina', 'cucinaCfg', 'cucinaEventi']);
-    return { st: m.get('cucina') || {}, cfg: { ...cucina.CFG_BASE, ...m.get('cucinaCfg') }, eventi: m.get('cucinaEventi') || [] };
+    return { st: m.get('cucina') || {}, cfg: cucina.pulisciCfg(m.get('cucinaCfg')), eventi: m.get('cucinaEventi') || [] };
   }
 
   // salva stato ed eventi, aggiorna il riepilogo per /stato e fa ricaricare le app aperte
@@ -518,7 +518,7 @@ export class Relay extends DurableObject {
     const ora = Date.now();
     const giorno = new Date(ora).toISOString().slice(0, 10);
     return { ora, online: this.vive().length > 0, cfg, eventi, riassunto: cucina.riassunto(st, cfg, ora),
-      visto: st.v || null, ts: st.ts || 0, persona: st.persona || 0, accesoDa: (st.vistoAcceso || 0) >= 2 ? st.accesoDa : 0,
+      visto: st.v || null, ts: st.ts || 0, persona: st.persona || 0, dentro: st.dentro || 0, presenza: cucina.presenza(st, ora),
       pausaFino: st.pausaFino > ora ? st.pausaFino : 0, oggi: st.giorno === giorno ? st.oggi : 0,
       imgts: (await this.ctx.storage.get('imgts')) || 0, ver: st.ver || 0, archivio: await this.archivioConti() };
   }
@@ -528,6 +528,8 @@ export class Relay extends DurableObject {
     if (!this.archivioPronto) {
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS foto (ts INTEGER PRIMARY KEY, imp INTEGER, byte INTEGER, testo TEXT, img BLOB)');
       this.ctx.storage.sql.exec('CREATE INDEX IF NOT EXISTS foto_imp ON foto (imp, ts)');
+      // aggiunta dopo: nelle tabelle gia' create manca
+      if (!this.ctx.storage.sql.exec('PRAGMA table_info(foto)').toArray().some((c) => c.name === 'persone')) this.ctx.storage.sql.exec('ALTER TABLE foto ADD COLUMN persone INTEGER');
       this.archivioPronto = true;
     }
     return this.ctx.storage.sql.exec(q, ...v).toArray();
@@ -558,19 +560,19 @@ export class Relay extends DurableObject {
     }
   }
 
-  async archivioSalva(img, ts, testo, imp, cfg) {
+  async archivioSalva(img, ts, testo, imp, persone, cfg) {
     if (!cfg.spazio) return;
     const conti = await this.archivioConti();
     if (this.archivioSql('SELECT ts FROM foto WHERE ts = ?', ts).length) return;
     const byte = img.byteLength;
-    this.archivioSql('INSERT INTO foto (ts, imp, byte, testo, img) VALUES (?, ?, ?, ?, ?)', ts, imp ? 1 : 0, byte, testo, img);
+    this.archivioSql('INSERT INTO foto (ts, imp, byte, testo, img, persone) VALUES (?, ?, ?, ?, ?, ?)', ts, imp ? 1 : 0, byte, testo, img, persone);
     conti.n++; conti.byte += byte;
     if (imp) conti.imp += byte;
     this.archivioSfoltisci(conti, cfg);
     await this.ctx.storage.put('fotoConti', conti);
   }
 
-  // ?ts= una foto (JPEG); altrimenti l'elenco, dalla piu' recente: ?prima=ts&imp=1
+  // ?ts= una foto (JPEG); altrimenti l'elenco, dalla piu' recente: ?prima=ts&imp=1&persone=1
   archivioLeggi(q) {
     if (q.has('ts')) {
       const [r] = this.archivioSql('SELECT img FROM foto WHERE ts = ?', Number(q.get('ts')) || 0);
@@ -578,9 +580,8 @@ export class Relay extends DurableObject {
       return new Response(r.img, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
     }
     const prima = Number(q.get('prima')) || Number.MAX_SAFE_INTEGER;
-    const foto = q.get('imp') === '1'
-      ? this.archivioSql('SELECT ts, imp, testo FROM foto WHERE imp = 1 AND ts < ? ORDER BY ts DESC LIMIT 25', prima)
-      : this.archivioSql('SELECT ts, imp, testo FROM foto WHERE ts < ? ORDER BY ts DESC LIMIT 25', prima);
+    const quali = q.get('imp') === '1' ? 'imp = 1 AND' : q.get('persone') === '1' ? 'persone > 0 AND' : '';
+    const foto = this.archivioSql(`SELECT ts, imp, testo, persone FROM foto WHERE ${quali} ts < ? ORDER BY ts DESC LIMIT 25`, prima);
     return json({ foto: foto.slice(0, 24), altre: foto.length > 24 });
   }
 
@@ -655,7 +656,9 @@ export class Relay extends DurableObject {
     const giorno = new Date(ora).toISOString().slice(0, 10);
     r.st.oggi = (r.st.giorno === giorno ? r.st.oggi || 0 : 0) + 1;
     r.st.giorno = giorno;
-    if (v) await this.archivioSalva(img, ts, v.scena, r.avvisi.length || r.st.pericolo || v.insolito, d.cfg);
+    if (v) await this.archivioSalva(img, ts, v.scena, r.avvisi.length || r.st.pericolo || v.insolito, v.persone, d.cfg);
+    // per capire se funziona: solo numeri, non la descrizione di quello che si vede
+    console.log(JSON.stringify({ ev: 'vista', persone: v ? v.persone : null, terra: v?.terra, visibile: v?.visibile, ms: ora - inizio, oggi: r.st.oggi, errore: v ? undefined : errore }));
     await this.cucinaScrivi({ ...d, st: r.st }, r.eventi);
     rispondi(r.st, d.cfg, { fatto: true, guarda: !!r.conferma, ...(v ? {} : { errore }) });
     for (const a of r.avvisi) await this.notifica(a.titolo, a.testo, true, v ? 'ultima' : false);
@@ -686,12 +689,9 @@ export class Relay extends DurableObject {
       else this.archivioTogli(conti, this.archivioSql('SELECT ts, imp, byte FROM foto WHERE ts = ?', Number(v) || 0));
       await this.ctx.storage.put('fotoConti', conti);
       return json(await this.cucinaStato());
-    } else if (azione === 'ci_sono') {
-      await this.cucinaScrivi({ ...d, st: cucina.ciSono(d.st, ora) }, ['Qualcuno dice «ci sono io»']);
     } else if (azione === 'pausa') {
       const min = Math.max(0, Math.min(720, Math.round(Number(v) || 0)));
-      // dopo la pausa si riparte da zero: quello che si vedeva prima e' vecchio
-      const st = { ...d.st, pausaFino: min ? ora + min * 60000 : 0, accesoDa: 0, vistoAcceso: 0, nonAcceso: 0, pericolo: 0, pericoloOk: false, avvisoFornello: 0, avvisoPericolo: 0 };
+      const st = cucina.pausa(d.st, min ? ora + min * 60000 : 0, ora);
       await this.cucinaScrivi({ ...d, st }, [min ? 'In pausa fino alle ' + oraItalia(st.pausaFino) : 'Pausa finita']);
     } else return json({ error: 'azione sconosciuta' }, 400);
     const dopo = await this.cucinaLeggi();

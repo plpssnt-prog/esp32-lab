@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Occhio in cucina</title>
-<meta name="description" content="La telecamera controlla la cucina e avvisa se il fornello resta acceso o se vede fumo.">
+<meta name="description" content="La telecamera controlla la cucina e dice chi c’è, da quanto, e avvisa se qualcosa non va.">
 <meta name="theme-color" content="#fbf8f3">
 <meta name="color-scheme" content="light">
 <link rel="manifest" href="manifest.webmanifest">
@@ -35,7 +35,6 @@
   <div class="azioni">
     <button id="guarda" class="pieno">Guarda adesso</button>
     <button id="video">Video in diretta</button>
-    <button id="ciSono">Ci sono io</button>
     <button id="riprendi" hidden>Riprendi</button>
     <select id="pausa" aria-label="Metti in pausa">
       <option value="">Pausa…</option>
@@ -48,8 +47,8 @@
   </div>
   <div class="colonna">
   <dl>
-    <div><dt>Fornello</dt><dd id="fornello">–</dd></div>
-    <div><dt>Ultima persona vista</dt><dd id="persona">–</dd></div>
+    <div><dt id="personaT">Ultima persona vista</dt><dd id="persona">–</dd></div>
+    <div><dt>Presenza oggi</dt><dd id="presenza">–</dd></div>
     <div><dt>Ultimo controllo</dt><dd id="controllo">–</dd></div>
     <div><dt>Foto guardate dall’AI oggi</dt><dd id="oggi">–</dd></div>
   </dl>
@@ -62,20 +61,24 @@
   <details id="archivio">
     <summary>Archivio foto</summary>
     <p id="spazio" class="nota"></p>
-    <label class="riga">Solo quelle con un avviso o un sospetto <input id="soloImp" type="checkbox"></label>
+    <label class="riga">Mostra
+      <select id="quali"><option value="">Tutte</option><option value="persone">Con persone</option><option value="imp">Con un avviso</option></select></label>
     <div id="griglia" class="griglia"></div>
     <div class="azioni"><button id="altre" hidden>Mostra altre</button></div>
   </details>
 
   <details>
     <summary>Impostazioni</summary>
-    <label class="riga">Avvisami se il fornello resta acceso senza nessuno
-      <input id="cfgFornello" type="checkbox"></label>
-    <label>Dopo quanti minuti: <output id="outAssenza"></output>
-      <input id="cfgAssenza" type="range" min="3" max="60"></label>
+    <label class="riga">Avvisami quando entra qualcuno
+      <select id="cfgEntra"><option value="no">Mai</option><option value="sempre">Sempre</option><option value="notte">Di notte (22–7)</option></select></label>
+    <label class="riga">Avvisami se non vedo nessuno per
+      <select id="cfgNessuno"><option value="0">Mai</option><option value="3">3 ore</option><option value="6">6 ore</option><option value="12">12 ore</option><option value="24">24 ore</option></select></label>
+    <label class="riga">Avvisami se vedo una persona a terra
+      <input id="cfgTerra" type="checkbox"></label>
+    <p class="nota">Se vede fumo o fuoco avvisa sempre.</p>
     <label>Foto al giorno per i cambiamenti: <output id="outMassimo"></output>
       <input id="cfgMassimo" type="range" min="50" max="1500" step="50"></label>
-    <p class="nota">Oltre questo numero restano i controlli fissi: ogni 10 minuti, ogni 2 con il fornello acceso.</p>
+    <p class="nota">Oltre questo numero restano i controlli fissi: ogni 10 minuti, ogni 2 se c’è qualcuno.</p>
     <label class="riga">Conserva le foto, spazio massimo
       <select id="cfgSpazio"><option value="0">Non conservare</option><option value="50">50 MB</option><option value="200">200 MB</option><option value="500">500 MB</option></select></label>
     <p class="nota">Quando lo spazio finisce si cancellano le più vecchie; quelle con un avviso restano più a lungo. Dopo 30 giorni si cancellano tutte.</p>
@@ -100,7 +103,7 @@
       <div class="azioni"><button id="aggiornaBase">Aggiorna il programma di base</button></div>
     </div>
     <progress id="avanza" max="100" value="0" hidden></progress>
-    <p class="nota">Metti la scheda in alto, ferma, con i fornelli ben visibili e senza una luce puntata contro. Il powerbank deve restare acceso da solo: se in «Cosa è successo» compare spesso «era mancata la corrente», cambia powerbank o cavo, oppure usa un caricatore a muro.</p>
+    <p class="nota">Metti la scheda in alto, ferma, in modo che si vedano la porta e chi sta in cucina, senza una luce puntata contro. Il powerbank deve restare acceso da solo: se in «Cosa è successo» compare spesso «era mancata la corrente», cambia powerbank o cavo, oppure usa un caricatore a muro.</p>
     <p><a href="../#/scheda">Wi-Fi e collegamento Internet della scheda (ESP32 Lab)</a></p>
   </details>
 
