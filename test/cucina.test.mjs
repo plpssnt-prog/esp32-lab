@@ -169,6 +169,7 @@ test('con qualcuno gia’ visto bastano i controlli fissi, negli altri casi no',
 test('la domanda dice che le luci accese non sono un incendio', () => {
   assert.match(domanda('Cucina'), /luci accese NON sono un incendio: faretti e lampade/);
   assert.match(domanda('Cucina'), /incendio: "si" solo se si vedono fiamme vere/);
+  assert.match(domanda('Cucina'), /Un faretto può abbagliare la telecamera/);
 });
 
 test('fumo e fuoco: con un sospetto aperto servono tutti e due i modelli', () => {

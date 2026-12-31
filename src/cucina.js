@@ -33,6 +33,7 @@ export const domanda = (luogo) => 'Foto di una telecamera fissa' + (luogo ? ' (p
   'fumo: "si" solo se c’è fumo vero; vapore, nebbia, aloni attorno alle luci, riflessi e la foto sfocata NON sono fumo. ' +
   'incendio: "si" solo se si vedono fiamme vere, con la forma irregolare del fuoco, che bruciano qualcosa che non dovrebbe bruciare; la fiamma normale di un fornello, di un camino, di una candela o di un barbecue NON è un incendio. ' +
   'Le luci accese NON sono un incendio: faretti e lampade (anche sotto la cappa o sopra i fuochi), i loro aloni, le macchie molto chiare, bianche, gialle o arancioni, e i riflessi su acciaio, pentole e piastrelle. ' +
+  'Un faretto può abbagliare la telecamera: si vede una grande macchia bianca, anche dai bordi irregolari o sfumati di rosa e arancione, che copre il muro o il piano della cucina e sembra una fiammata. È solo luce: rispondi "no" se dentro o attorno non si distinguono lingue di fuoco gialle o arancioni, fumo scuro o cose bruciate. ' +
   'insolito: una frase breve solo per un possibile danno (per esempio acqua sul pavimento), altrimenti "". ' +
   'visibile: "no" se la foto è nera o illeggibile. ' +
   'scena: una frase breve in italiano su cosa fanno le persone; se non c’è nessuno, su quello che si nota. Non dire chi sono e non indicarne l’età. Descrivi solo quello che si vede davvero.';
