@@ -6,7 +6,8 @@ const M = 60000;
 const T0 = Date.UTC(2027, 0, 15, 9);          // le 10 di mattina in Italia
 const vista = (o = {}) => ({ persone: 0, terra: 'no', fumo: 'no', incendio: 'no', visibile: 'bene', insolito: '', scena: 'cucina', ...o });
 // fa scorrere una lista di [minuto, vista] e raccoglie tutto
-function scorri(passi, cfg = CFG_BASE, st = {}, t0 = T0) {
+const FUOCO = { ...CFG_BASE, fuoco: true };
+function scorri(passi, cfg = FUOCO, st = {}, t0 = T0) {
   const avvisi = []; const eventi = []; let conferma;
   for (const [min, o] of passi) {
     const r = valuta(st, vista(o), cfg, t0 + min * M);
@@ -196,4 +197,17 @@ test('lampada nota: si impara, chiude il falso allarme e non tocca la persona a 
   assert.equal(accordo(vista(), f, 1).incendio, 'si'); assert.equal(accordo(f, vista(), 1).incendio, 'si'); assert.equal(accordo(vista(), vista(), 1).incendio, 'no');
   assert.match(domanda('', 1), /macchia grigia/); assert.doesNotMatch(domanda(''), /macchia grigia/);
   assert.match(domanda(''), /fiamme gialle, arancioni o rosse/);
+});
+
+test('controllo di fumo e fuoco spento: niente sospetti, il resto continua', () => {
+  assert.equal(pulisciCfg({ luogo: 'Cucina', terra: true }).fuoco, false);            // anche per chi usa gia' l'app
+  assert.equal(pulisciCfg({ luogo: '' }, { fuoco: 1 }).fuoco, true);
+  const r = scorri([[0, { incendio: 'si', fumo: 'si' }], [0.5, { incendio: 'si' }]], CFG_BASE);
+  assert.equal(r.avvisi.length, 0); assert.deepEqual(r.eventi, []); assert.ok(!r.st.pericolo);
+  assert.equal(scorri([[0, { persone: 1, terra: 'si' }], [0.5, { persone: 1, terra: 'si' }]], CFG_BASE).avvisi.length, 1);
+  const aperto = scorri([[0, { incendio: 'si' }], [0.5, { incendio: 'si' }]]).st;       // allarme aperto quando lo si spegne
+  assert.equal(valuta(aperto, vista({ incendio: 'si' }), CFG_BASE, T0 + M).st.pericolo, 0);
+  assert.doesNotMatch(domanda('', 0, false), /incendio|"fumo"/); assert.match(domanda('', 0, false), /luci che abbagliano/);
+  assert.match(domanda('', 0, false), /a_terra: "si"/); assert.match(domanda('', 0, false), /insolito: una frase/);
+  assert.equal(leggi('{"persone":1,"a_terra":"no"}').incendio, 'incerto');
 });

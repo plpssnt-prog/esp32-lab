@@ -3,7 +3,8 @@
 
 // entra: avviso quando arriva qualcuno (no | sempre | notte); nessuno: ore senza vedere nessuno (0 = mai)
 // luogo: nome del posto controllato, scelto dall'utente («Cucina», «Ingresso»...); vuoto = non detto
-export const CFG_BASE = { luogo: '', entra: 'no', nessuno: 0, terra: true, massimo: 600, spazio: 200 };
+// fuoco: controllo di fumo e fuoco; spento di base, perche' con una telecamera scarsa i faretti sembrano fiamme
+export const CFG_BASE = { luogo: '', entra: 'no', nessuno: 0, terra: true, fuoco: false, massimo: 600, spazio: 200 };
 const LIMITI = { massimo: [50, 1500] };
 const AMMESSI = { entra: ['no', 'sempre', 'notte'], nessuno: [0, 3, 6, 12, 24] };
 const NOTTE = [22, 7];
@@ -26,17 +27,18 @@ export const SCOUT = '@cf/meta/llama-4-scout-17b-16e-instruct';
 
 // coperta: la scheda ha coperto di grigio una lampada nota (vedi lampada). Provato il 31/12/2026: nessuna frase, da sola,
 // basta a far distinguere ai modelli un faretto che abbaglia da una fiammata
-export const domanda = (luogo, coperta) => 'Foto di una telecamera fissa' + (luogo ? ' (posto: ' + luogo + ')' : '') + '. Serve per sapere se ci sono persone e se stanno bene. ' +
-  'Rispondi SOLO con un oggetto JSON, senza altro testo: {"persone": numero, "a_terra": "si|no|incerto", "fumo": "si|no|incerto", ' +
-  '"incendio": "si|no|incerto", "insolito": "testo", "visibile": "bene|male|no", "scena": "testo"}. ' +
+export const domanda = (luogo, coperta, fuoco = true) => 'Foto di una telecamera fissa' + (luogo ? ' (posto: ' + luogo + ')' : '') + '. Serve per sapere se ci sono persone e se stanno bene. ' +
+  'Rispondi SOLO con un oggetto JSON, senza altro testo: {"persone": numero, "a_terra": "si|no|incerto", ' +
+  (fuoco ? '"fumo": "si|no|incerto", "incendio": "si|no|incerto", ' : '') + '"insolito": "testo", "visibile": "bene|male|no", "scena": "testo"}. ' +
   'persone: quante persone vere ci sono nell’inquadratura. Conta anche chi si vede solo in parte (mani, braccia, gambe, schiena) o al bordo della foto. ' +
   'NON contare animali, quadri, fotografie, schermi, riflessi, vestiti appesi. ' +
   'a_terra: "si" solo se una persona è sdraiata o caduta sul pavimento; chi è seduto, chinato, in ginocchio, a letto o sul divano NON è a terra. ' +
-  'fumo: "si" solo se c’è fumo vero; vapore, nebbia, aloni attorno alle luci, riflessi e la foto sfocata NON sono fumo. ' +
-  'incendio: "si" solo se si vedono fiamme vere, con la forma irregolare del fuoco, che bruciano qualcosa che non dovrebbe bruciare; la fiamma normale di un fornello, di un camino, di una candela o di un barbecue NON è un incendio. ' +
-  'Le luci accese NON sono un incendio: faretti e lampade (anche sotto la cappa o sopra i fuochi), i loro aloni, le macchie molto chiare, bianche, gialle o arancioni, e i riflessi su acciaio, pentole e piastrelle. ' +
-  (coperta ? 'La macchia grigia uniforme è stata messa apposta per coprire una lampada: ignorala, non è fumo né un guasto. Se si vedono fiamme gialle, arancioni o rosse fuori da lì, è un incendio. '
-    : 'Se si vedono fiamme gialle, arancioni o rosse che bruciano qualcosa, è un incendio. ') +
+  (fuoco ? 'fumo: "si" solo se c’è fumo vero; vapore, nebbia, aloni attorno alle luci, riflessi e la foto sfocata NON sono fumo. ' +
+    'incendio: "si" solo se si vedono fiamme vere, con la forma irregolare del fuoco, che bruciano qualcosa che non dovrebbe bruciare; la fiamma normale di un fornello, di un camino, di una candela o di un barbecue NON è un incendio. ' +
+    'Le luci accese NON sono un incendio: faretti e lampade (anche sotto la cappa o sopra i fuochi), i loro aloni, le macchie molto chiare, bianche, gialle o arancioni, e i riflessi su acciaio, pentole e piastrelle. ' +
+    (coperta ? 'La macchia grigia uniforme è stata messa apposta per coprire una lampada: ignorala, non è fumo né un guasto. Se si vedono fiamme gialle, arancioni o rosse fuori da lì, è un incendio. '
+      : 'Se si vedono fiamme gialle, arancioni o rosse che bruciano qualcosa, è un incendio. ')
+    : 'Le macchie bianche molto chiare sono luci che abbagliano la telecamera: non sono fuoco né fumo e non vanno nominate. ') +
   'insolito: una frase breve solo per un possibile danno (per esempio acqua sul pavimento), altrimenti "". ' +
   'visibile: "no" se la foto è nera o illeggibile. ' +
   'scena: una frase breve in italiano su cosa fanno le persone; se non c’è nessuno, su quello che si nota. Non dire chi sono e non indicarne l’età. Descrivi solo quello che si vede davvero.';
@@ -101,6 +103,7 @@ export function pulisciCfg(vecchia, nuova = {}) {
   if (vecchia && !('luogo' in vecchia)) c.luogo = 'Cucina';
   if (typeof nuova.luogo === 'string') c.luogo = nuova.luogo.replace(/[^\p{L}\p{N} '’.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 30);
   if ('terra' in nuova) c.terra = !!nuova.terra;
+  if ('fuoco' in nuova) c.fuoco = !!nuova.fuoco;
   return c;
 }
 
@@ -179,7 +182,7 @@ export function valuta(prima, v, cfg, ora) {
   }
 
   // ---- fumo, fuoco o persona a terra: si avvisa solo se lo conferma una seconda foto
-  const pericolo = v.incendio === 'si' ? 'fuoco' : v.fumo === 'si' ? 'fumo' : cfg.terra && v.terra === 'si' && v.persone > 0 ? 'terra' : '';
+  const pericolo = cfg.fuoco && v.incendio === 'si' ? 'fuoco' : cfg.fuoco && v.fumo === 'si' ? 'fumo' : cfg.terra && v.terra === 'si' && v.persone > 0 ? 'terra' : '';
   if (pericolo) {
     const stesso = (prima.tipo === 'terra') === (pericolo === 'terra');
     const confermato = prima.pericolo && stesso && (prima.pericoloOk || ora - prima.pericolo <= CONFERMA_ENTRO);

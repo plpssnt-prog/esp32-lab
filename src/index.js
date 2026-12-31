@@ -622,7 +622,7 @@ export class Relay extends DurableObject {
     const ora = Date.now();
     const giorno = new Date(ora).toISOString().slice(0, 10);
     const oggi = st.giorno === giorno ? st.oggi : 0;
-    return JSON.stringify({ t: 'c', c: 'cucina', v: { sempre: cucina.sempre(st), risparmia: oggi >= cfg.massimo || cucina.soloFissi(st), lampade: st.lampade || [],
+    return JSON.stringify({ t: 'c', c: 'cucina', v: { sempre: cucina.sempre(st), risparmia: oggi >= cfg.massimo || cucina.soloFissi(st), lampade: (cfg.fuoco && st.lampade) || [],
       pausa: Math.max(0, Math.ceil(((st.pausaFino || 0) - ora) / 1000)), ...extra } });
   }
 
@@ -656,7 +656,7 @@ export class Relay extends DurableObject {
     if (!this.env.AI) errore = 'Workers AI non è collegato al Worker';
     else if (!img || inizio - ts > 20000) errore = 'la foto non è arrivata';
     else {
-      const chiedi = (modelli) => this.chiediVisione(img, modelli, cucina.domanda(d.cfg.luogo, coperta), cucina.leggi, 400);
+      const chiedi = (modelli) => this.chiediVisione(img, modelli, cucina.domanda(d.cfg.luogo, coperta, d.cfg.fuoco), cucina.leggi, 400);
       if (d.st.pericolo) {               // per confermare un pericolo servono due pareri
         const [a, b] = await Promise.all([chiedi([cucina.SCOUT]), chiedi([cucina.GEMMA])]);
         v = cucina.accordo(a.v, b.v, coperta);
