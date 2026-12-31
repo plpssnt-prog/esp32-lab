@@ -151,7 +151,7 @@ test('al buio non si insiste: una foto nera non dice se chi c’era e’ uscito'
   assert.equal(sempre(spenta), 600);                                           // luce spenta prima della conferma
   assert.ok(spenta.dentro);
   assert.equal(valuta(spenta, v(), cfg, ora + 7200000).st.dentro, 0);          // torna la luce: vale come conferma
-  assert.equal(sempre(valuta(spenta, v({ persone: 1 }), cfg, ora + 7200000).st), 120);
+  assert.equal(sempre(valuta(spenta, v({ persone: 1 }), cfg, ora + 7200000).st), 60);
   assert.equal(sempre({ ...spenta, pericolo: ora }), 30);                      // un sospetto si ricontrolla comunque
 });
 

@@ -12,7 +12,7 @@ export const SPAZI = [0, 50, 200, 500];   // MB per l'archivio delle foto (0 = n
 export const GIORNI_FOTO = 30;
 export const VIDEO = 300;                 // secondi di video in diretta, poi si spegne da solo
 export const SEMPRE = 600;              // secondi: una foto all'AI anche se non cambia niente
-export const SEMPRE_GENTE = 120;        // ... mentre c'e' qualcuno
+export const SEMPRE_GENTE = 60;         // ... mentre c'e' qualcuno
 export const SEMPRE_VUOTA = 45;         // ... appena non si vede piu' nessuno: serve una seconda foto per crederci
 export const PARTENZE = { corrente: 'Scheda riaccesa: era mancata la corrente', riavvio: 'Scheda riavviata', programma: 'Programma avviato' };
 export const VEGLIA = 15;               // minuti di silenzio prima dell'avviso «non si fa sentire»
