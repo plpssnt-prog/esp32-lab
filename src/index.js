@@ -622,7 +622,7 @@ export class Relay extends DurableObject {
     const ora = Date.now();
     const giorno = new Date(ora).toISOString().slice(0, 10);
     const oggi = st.giorno === giorno ? st.oggi : 0;
-    return JSON.stringify({ t: 'c', c: 'cucina', v: { sempre: cucina.sempre(st), risparmia: oggi >= cfg.massimo || cucina.soloFissi(st), lampade: (cfg.fuoco && st.lampade) || [],
+    return JSON.stringify({ t: 'c', c: 'cucina', v: { sempre: cucina.sempre(st, cfg), risparmia: oggi >= cfg.massimo || cucina.soloFissi(st), lampade: (cfg.fuoco && st.lampade) || [],
       pausa: Math.max(0, Math.ceil(((st.pausaFino || 0) - ora) / 1000)), ...extra } });
   }
 

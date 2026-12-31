@@ -4,17 +4,16 @@
 // entra: avviso quando arriva qualcuno (no | sempre | notte); nessuno: ore senza vedere nessuno (0 = mai)
 // luogo: nome del posto controllato, scelto dall'utente («Cucina», «Ingresso»...); vuoto = non detto
 // fuoco: controllo di fumo e fuoco; spento di base, perche' con una telecamera scarsa i faretti sembrano fiamme
-export const CFG_BASE = { luogo: '', entra: 'no', nessuno: 0, terra: true, fuoco: false, massimo: 600, spazio: 200 };
-const LIMITI = { massimo: [50, 1500] };
+export const CFG_BASE = { luogo: '', entra: 'no', nessuno: 0, terra: true, fuoco: false, massimo: 600, spazio: 200, gente: 60, vuota: 600 };
+// gente, vuota: secondi tra due foto con qualcuno in stanza e a stanza vuota (oltre 10 minuti la scheda sembrerebbe muta)
+const LIMITI = { massimo: [50, 1500], gente: [10, 600], vuota: [30, 600] };
 const AMMESSI = { entra: ['no', 'sempre', 'notte'], nessuno: [0, 3, 6, 12, 24] };
 const NOTTE = [22, 7];
 
 export const SPAZI = [0, 50, 200, 500];   // MB per l'archivio delle foto (0 = non conservare le nuove)
 export const GIORNI_FOTO = 30;
 export const VIDEO = 300;                 // secondi di video in diretta, poi si spegne da solo
-export const SEMPRE = 600;              // secondi: una foto all'AI anche se non cambia niente
-export const SEMPRE_GENTE = 60;         // ... mentre c'e' qualcuno
-export const SEMPRE_VUOTA = 45;         // ... appena non si vede piu' nessuno: serve una seconda foto per crederci
+export const CONFERMA_USCITA = 45;         // secondi: appena non si vede piu' nessuno serve una seconda foto per crederci
 export const PARTENZE = { corrente: 'Scheda riaccesa: era mancata la corrente', riavvio: 'Scheda riavviata', programma: 'Programma avviato' };
 export const VEGLIA = 15;               // minuti di silenzio prima dell'avviso «non si fa sentire»
 const RIPETI_ENTRA = 10 * 60000;
@@ -237,9 +236,10 @@ export function pausa(prima, fino, ora) {
 // con un sospetto aperto si riguarda spesso, anche se la foto di conferma non e' riuscita. Al buio no: una foto nera
 // non conferma che chi c'era e' uscito, e quando torna la luce e' la scheda ad accorgersene
 const buio = (st) => !!st.v && st.v.visibile === 'no';
-export const sempre = (st) => (st.pericolo ? 30 : st.dentro && !buio(st) ? (st.vuote ? SEMPRE_VUOTA : SEMPRE_GENTE) : SEMPRE);
+export const sempre = (st, cfg = CFG_BASE) => (st.pericolo ? 30
+  : st.dentro && !buio(st) ? (st.vuote ? Math.min(CONFERMA_USCITA, cfg.gente) : cfg.gente) : cfg.vuota);
 
-// con qualcuno gia' visto i suoi movimenti non fanno partire altre foto: bastano i controlli fissi (SEMPRE_GENTE).
+// con qualcuno gia' visto i suoi movimenti non fanno partire altre foto: bastano i controlli fissi (cfg.gente).
 // Non se c'e' un sospetto, se forse e' uscito, al buio (la luce che torna va vista) o se l'AI non ha risposto
 export const soloFissi = (st) => !!st.dentro && !st.vuote && !st.pericolo && !st.errori && !buio(st);
 

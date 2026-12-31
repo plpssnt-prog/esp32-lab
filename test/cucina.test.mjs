@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { leggi, valuta, errore, pausa, presenza, pulisciCfg, riassunto, sempre, soloFissi, accordo, accese, lampada, durata, notte, CFG_BASE, domanda, SEMPRE, SEMPRE_GENTE, SEMPRE_VUOTA } from '../src/cucina.js';
+import { leggi, valuta, errore, pausa, presenza, pulisciCfg, riassunto, sempre, soloFissi, accordo, accese, lampada, durata, notte, CFG_BASE, domanda } from '../src/cucina.js';
 
 const M = 60000;
 const T0 = Date.UTC(2027, 0, 15, 9);          // le 10 di mattina in Italia
@@ -111,8 +111,8 @@ test('impostazioni: valori ammessi, e quelle vecchie sul fornello spariscono', (
 });
 
 test('ogni quanto guardare', () => {
-  assert.equal(sempre({}), SEMPRE); assert.equal(sempre({ dentro: 1 }), SEMPRE_GENTE);
-  assert.equal(sempre({ dentro: 1, vuote: 1 }), SEMPRE_VUOTA); assert.equal(sempre({ dentro: 1, pericolo: 1 }), 30);
+  assert.equal(sempre({}), 600); assert.equal(sempre({ dentro: 1 }), 60);
+  assert.equal(sempre({ dentro: 1, vuote: 1 }), 45); assert.equal(sempre({ dentro: 1, pericolo: 1 }), 30);
 });
 
 test('frasi', () => {
@@ -210,4 +210,13 @@ test('controllo di fumo e fuoco spento: niente sospetti, il resto continua', () 
   assert.doesNotMatch(domanda('', 0, false), /incendio|"fumo"/); assert.match(domanda('', 0, false), /luci che abbagliano/);
   assert.match(domanda('', 0, false), /a_terra: "si"/); assert.match(domanda('', 0, false), /insolito: una frase/);
   assert.equal(leggi('{"persone":1,"a_terra":"no"}').incendio, 'incerto');
+});
+
+test('frequenza delle foto scelta dall’utente', () => {
+  const cfg = pulisciCfg({ luogo: '' }, { gente: '20', vuota: 120 });
+  assert.equal(cfg.gente, 20); assert.equal(cfg.vuota, 120);
+  assert.equal(sempre({ dentro: 1 }, cfg), 20); assert.equal(sempre({ dentro: 1, vuote: 1 }, cfg), 20); assert.equal(sempre({}, cfg), 120);
+  assert.equal(sempre({ dentro: 1, v: { visibile: 'no' } }, cfg), 120); assert.equal(sempre({ pericolo: 1 }, cfg), 30);
+  assert.deepEqual([pulisciCfg(cfg, { gente: 1, vuota: 99999 })].map((c) => [c.gente, c.vuota])[0], [10, 600]);
+  assert.equal(pulisciCfg(cfg, { gente: 'x' }).gente, 20); assert.equal(pulisciCfg({ luogo: 'Cucina' }).gente, 60);
 });
