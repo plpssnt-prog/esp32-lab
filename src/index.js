@@ -652,12 +652,17 @@ export class Relay extends DurableObject {
     const { img, ts } = await this.ultimaFoto();
     let v = null;
     let errore = '';
+    let pareri;                          // incendio/fumo secondo SCOUT e GEMMA, per il registro
     if (!this.env.AI) errore = 'Workers AI non è collegato al Worker';
     else if (!img || inizio - ts > 20000) errore = 'la foto non è arrivata';
     else {
-      // per confermare un pericolo guarda prima l'altro modello: un secondo parere vero
-      const modelli = d.st.pericolo ? [cucina.SCOUT, cucina.GEMMA] : [cucina.GEMMA, cucina.SCOUT];
-      ({ v, errore } = await this.chiediVisione(img, modelli, cucina.domanda(d.cfg.luogo), cucina.leggi, 400));
+      const chiedi = (modelli) => this.chiediVisione(img, modelli, cucina.domanda(d.cfg.luogo), cucina.leggi, 400);
+      if (d.st.pericolo) {               // per confermare un pericolo servono due pareri
+        const [a, b] = await Promise.all([chiedi([cucina.SCOUT]), chiedi([cucina.GEMMA])]);
+        v = cucina.accordo(a.v, b.v);
+        errore = v ? '' : a.errore || b.errore;
+        pareri = [a, b].map((x) => (x.v ? x.v.incendio + '/' + x.v.fumo : 'errore')).join(' ');
+      } else ({ v, errore } = await chiedi([cucina.GEMMA, cucina.SCOUT]));
     }
     // rileggo: mentre l'AI guardava possono essere cambiate impostazioni o pausa
     d = await this.cucinaLeggi();
@@ -668,7 +673,7 @@ export class Relay extends DurableObject {
     r.st.giorno = giorno;
     if (v) await this.archivioSalva(img, ts, v.scena, r.avvisi.length || r.st.pericolo || v.insolito, v.persone, d.cfg);
     // per capire se funziona: solo numeri, non la descrizione di quello che si vede
-    console.log(JSON.stringify({ ev: 'vista', persone: v ? v.persone : null, terra: v?.terra, fumo: v?.fumo, incendio: v?.incendio, allarme: r.st.pericoloOk ? r.st.tipo : r.st.pericolo ? 'forse ' + r.st.tipo : undefined, visibile: v?.visibile, ms: ora - inizio, oggi: r.st.oggi, errore: v ? undefined : errore }));
+    console.log(JSON.stringify({ ev: 'vista', persone: v ? v.persone : null, terra: v?.terra, fumo: v?.fumo, incendio: v?.incendio, pareri, allarme: r.st.pericoloOk ? r.st.tipo : r.st.pericolo ? 'forse ' + r.st.tipo : undefined, visibile: v?.visibile, ms: ora - inizio, oggi: r.st.oggi, errore: v ? undefined : errore }));
     await this.cucinaScrivi({ ...d, st: r.st }, r.eventi);
     rispondi(r.st, d.cfg, { fatto: true, guarda: !!r.conferma, ...(v ? { persone: v.persone } : { errore }) });
     for (const a of r.avvisi) await this.notifica(a.titolo, a.testo, true, v ? 'ultima' : false);

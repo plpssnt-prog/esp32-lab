@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { leggi, valuta, errore, pausa, presenza, pulisciCfg, riassunto, sempre, soloFissi, durata, notte, CFG_BASE, domanda, SEMPRE, SEMPRE_GENTE, SEMPRE_VUOTA } from '../src/cucina.js';
+import { leggi, valuta, errore, pausa, presenza, pulisciCfg, riassunto, sempre, soloFissi, accordo, durata, notte, CFG_BASE, domanda, SEMPRE, SEMPRE_GENTE, SEMPRE_VUOTA } from '../src/cucina.js';
 
 const M = 60000;
 const T0 = Date.UTC(2027, 0, 15, 9);          // le 10 di mattina in Italia
@@ -169,4 +169,15 @@ test('con qualcuno gia’ visto bastano i controlli fissi, negli altri casi no',
 test('la domanda dice che le luci accese non sono un incendio', () => {
   assert.match(domanda('Cucina'), /luci accese NON sono un incendio: faretti e lampade/);
   assert.match(domanda('Cucina'), /incendio: "si" solo se si vedono fiamme vere/);
+});
+
+test('fumo e fuoco: con un sospetto aperto servono tutti e due i modelli', () => {
+  const f = vista({ incendio: 'si' }); const s = vista({ fumo: 'si' }); const n = vista(uno);
+  assert.equal(accordo(f, n).incendio, 'incerto'); assert.equal(accordo(n, f).incendio, 'no'); assert.equal(accordo(s, n).fumo, 'incerto');
+  assert.equal(accordo(f, f).incendio, 'si'); assert.equal(accordo(f, s).incendio, 'si');   // uno vede fumo e l'altro fuoco: vale
+  assert.equal(accordo(null, f), f); assert.equal(accordo(f, null), f); assert.equal(accordo(null, null), null);   // uno non risponde: decide l'altro
+  assert.equal(accordo(vista({ persone: 1, terra: 'si' }), vista()).terra, 'si');           // persona a terra: come prima
+  const st = scorri([[0, f], [0.5, f]]).st;                                                 // allarme aperto dai faretti
+  const r = valuta(st, accordo(f, n), CFG_BASE, T0 + M);
+  assert.equal(r.st.pericolo, 0); assert.equal(r.avvisi.length, 0);
 });

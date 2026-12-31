@@ -62,6 +62,16 @@ export function leggi(testo) {
   };
 }
 
+// con un sospetto aperto la foto la guardano due modelli: fumo o fuoco valgono solo se li vedono tutti e due (un modello
+// solo puo' scambiare i faretti della cappa per un incendio, foto dopo foto). Per il resto vale il primo.
+export function accordo(a, b) {
+  if (!a || !b) return a || b;
+  const brucia = (v) => v.incendio === 'si' || v.fumo === 'si';
+  if (brucia(a) === brucia(b)) return a;
+  const dubbio = (x) => (x === 'si' ? 'incerto' : x);
+  return { ...a, incendio: dubbio(a.incendio), fumo: dubbio(a.fumo) };
+}
+
 export function pulisciCfg(vecchia, nuova = {}) {
   const c = {};
   for (const k of Object.keys(CFG_BASE)) c[k] = vecchia && k in vecchia ? vecchia[k] : CFG_BASE[k];
