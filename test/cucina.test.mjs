@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { leggi, valuta, errore, pausa, presenza, pulisciCfg, riassunto, sempre, durata, notte, CFG_BASE, domanda, SEMPRE, SEMPRE_GENTE, SEMPRE_VUOTA } from '../src/cucina.js';
+import { leggi, valuta, errore, pausa, presenza, pulisciCfg, riassunto, sempre, soloFissi, durata, notte, CFG_BASE, domanda, SEMPRE, SEMPRE_GENTE, SEMPRE_VUOTA } from '../src/cucina.js';
 
 const M = 60000;
 const T0 = Date.UTC(2027, 0, 15, 9);          // le 10 di mattina in Italia
@@ -153,4 +153,15 @@ test('al buio non si insiste: una foto nera non dice se chi c’era e’ uscito'
   assert.equal(valuta(spenta, v(), cfg, ora + 7200000).st.dentro, 0);          // torna la luce: vale come conferma
   assert.equal(sempre(valuta(spenta, v({ persone: 1 }), cfg, ora + 7200000).st), 120);
   assert.equal(sempre({ ...spenta, pericolo: ora }), 30);                      // un sospetto si ricontrolla comunque
+});
+
+test('con qualcuno gia’ visto bastano i controlli fissi, negli altri casi no', () => {
+  assert.equal(soloFissi(scorri([[0, uno]]).st), true);
+  assert.equal(soloFissi(scorri([[0, {}]]).st), false);                                   // stanza vuota: chi entra si vede subito
+  assert.equal(soloFissi(scorri([[0, uno], [2, {}]]).st), false);                         // forse e' uscito: da confermare
+  assert.equal(soloFissi(scorri([[0, uno], [2, { visibile: 'no' }]]).st), false);         // al buio: se torna la luce si guarda
+  assert.equal(soloFissi(scorri([[0, { persone: 1, terra: 'si' }]]).st), false);          // sospetto aperto
+  assert.equal(soloFissi(errore(scorri([[0, uno]]).st, 'x', T0 + M, CFG_BASE).st), false); // l'AI non ha risposto: riprova presto
+  assert.equal(soloFissi(pausa(scorri([[0, uno]]).st, T0 + 30 * M, T0 + M)), false);
+  assert.equal(soloFissi({}), false);
 });

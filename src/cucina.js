@@ -209,6 +209,10 @@ export function pausa(prima, fino, ora) {
 const buio = (st) => !!st.v && st.v.visibile === 'no';
 export const sempre = (st) => (st.pericolo ? 30 : st.dentro && !buio(st) ? (st.vuote ? SEMPRE_VUOTA : SEMPRE_GENTE) : SEMPRE);
 
+// con qualcuno gia' visto i suoi movimenti non fanno partire altre foto: bastano i controlli fissi (SEMPRE_GENTE).
+// Non se c'e' un sospetto, se forse e' uscito, al buio (la luce che torna va vista) o se l'AI non ha risposto
+export const soloFissi = (st) => !!st.dentro && !st.vuote && !st.pericolo && !st.errori && !buio(st);
+
 // una frase per l'app e per /stato su Telegram, con il livello: ok | attenzione | allarme | muto
 export function riassunto(st, cfg, ora) {
   if (st.pausaFino > ora) return { livello: 'muto', testo: 'In pausa' };
