@@ -24,7 +24,9 @@ const ERRORI_AVVISO = 5;
 export const GEMMA = '@cf/google/gemma-4-26b-a4b-it';
 export const SCOUT = '@cf/meta/llama-4-scout-17b-16e-instruct';
 
-export const domanda = (luogo) => 'Foto di una telecamera fissa' + (luogo ? ' (posto: ' + luogo + ')' : '') + '. Serve per sapere se ci sono persone e se stanno bene. ' +
+// coperta: la scheda ha coperto di grigio una lampada nota (vedi lampada). Provato il 31/12/2026: nessuna frase, da sola,
+// basta a far distinguere ai modelli un faretto che abbaglia da una fiammata
+export const domanda = (luogo, coperta) => 'Foto di una telecamera fissa' + (luogo ? ' (posto: ' + luogo + ')' : '') + '. Serve per sapere se ci sono persone e se stanno bene. ' +
   'Rispondi SOLO con un oggetto JSON, senza altro testo: {"persone": numero, "a_terra": "si|no|incerto", "fumo": "si|no|incerto", ' +
   '"incendio": "si|no|incerto", "insolito": "testo", "visibile": "bene|male|no", "scena": "testo"}. ' +
   'persone: quante persone vere ci sono nell’inquadratura. Conta anche chi si vede solo in parte (mani, braccia, gambe, schiena) o al bordo della foto. ' +
@@ -33,7 +35,8 @@ export const domanda = (luogo) => 'Foto di una telecamera fissa' + (luogo ? ' (p
   'fumo: "si" solo se c’è fumo vero; vapore, nebbia, aloni attorno alle luci, riflessi e la foto sfocata NON sono fumo. ' +
   'incendio: "si" solo se si vedono fiamme vere, con la forma irregolare del fuoco, che bruciano qualcosa che non dovrebbe bruciare; la fiamma normale di un fornello, di un camino, di una candela o di un barbecue NON è un incendio. ' +
   'Le luci accese NON sono un incendio: faretti e lampade (anche sotto la cappa o sopra i fuochi), i loro aloni, le macchie molto chiare, bianche, gialle o arancioni, e i riflessi su acciaio, pentole e piastrelle. ' +
-  'Un faretto può abbagliare la telecamera: si vede una grande macchia bianca, anche dai bordi irregolari o sfumati di rosa e arancione, che copre il muro o un piano di lavoro e sembra una fiammata. È solo luce: rispondi "no" se dentro o attorno non si distinguono lingue di fuoco gialle o arancioni, fumo scuro o cose bruciate. ' +
+  (coperta ? 'La macchia grigia uniforme è stata messa apposta per coprire una lampada: ignorala, non è fumo né un guasto. Se si vedono fiamme gialle, arancioni o rosse fuori da lì, è un incendio. '
+    : 'Se si vedono fiamme gialle, arancioni o rosse che bruciano qualcosa, è un incendio. ') +
   'insolito: una frase breve solo per un possibile danno (per esempio acqua sul pavimento), altrimenti "". ' +
   'visibile: "no" se la foto è nera o illeggibile. ' +
   'scena: una frase breve in italiano su cosa fanno le persone; se non c’è nessuno, su quello che si nota. Non dire chi sono e non indicarne l’età. Descrivi solo quello che si vede davvero.';
@@ -63,12 +66,24 @@ export function leggi(testo) {
   };
 }
 
+// Lampade che abbagliano: le caselle bianchissime della foto (300 bit in esadecimale, dalla scheda). L'utente dice «e' solo
+// una luce» e da allora la scheda copre quella macchia prima di mandare la foto all'AI.
+export const LUCI = /^[0-9a-f]{76}$/;
+export const LAMPADE = 4;
+export const accese = (luci) => LUCI.test(luci || '') && !/^0+$/.test(luci);
+export function lampada(prima, luci) {
+  const st = { ...prima, lampade: [...(prima.lampade || []).filter((x) => x !== luci), luci].slice(-LAMPADE) };
+  if (prima.pericolo && prima.tipo !== 'terra') Object.assign(st, { pericolo: 0, pericoloOk: false, avvisoPericolo: 0, tipo: '' });
+  return st;
+}
+
 // con un sospetto aperto la foto la guardano due modelli: fumo o fuoco valgono solo se li vedono tutti e due (un modello
 // solo puo' scambiare i faretti della cappa per un incendio, foto dopo foto). Per il resto vale il primo.
-export function accordo(a, b) {
+export function accordo(a, b, coperta) {
   if (!a || !b) return a || b;
   const brucia = (v) => v.incendio === 'si' || v.fumo === 'si';
   if (brucia(a) === brucia(b)) return a;
+  if (coperta) return brucia(a) ? a : { ...a, incendio: b.incendio, fumo: b.fumo };   // la lampada non inganna piu': ne basta uno
   const dubbio = (x) => (x === 'si' ? 'incerto' : x);
   return { ...a, incendio: dubbio(a.incendio), fumo: dubbio(a.fumo) };
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { leggi, valuta, errore, pausa, presenza, pulisciCfg, riassunto, sempre, soloFissi, accordo, durata, notte, CFG_BASE, domanda, SEMPRE, SEMPRE_GENTE, SEMPRE_VUOTA } from '../src/cucina.js';
+import { leggi, valuta, errore, pausa, presenza, pulisciCfg, riassunto, sempre, soloFissi, accordo, accese, lampada, durata, notte, CFG_BASE, domanda, SEMPRE, SEMPRE_GENTE, SEMPRE_VUOTA } from '../src/cucina.js';
 
 const M = 60000;
 const T0 = Date.UTC(2027, 0, 15, 9);          // le 10 di mattina in Italia
@@ -169,7 +169,6 @@ test('con qualcuno gia’ visto bastano i controlli fissi, negli altri casi no',
 test('la domanda dice che le luci accese non sono un incendio', () => {
   assert.match(domanda('Cucina'), /luci accese NON sono un incendio: faretti e lampade/);
   assert.match(domanda('Cucina'), /incendio: "si" solo se si vedono fiamme vere/);
-  assert.match(domanda('Cucina'), /Un faretto può abbagliare la telecamera/);
 });
 
 test('fumo e fuoco: con un sospetto aperto servono tutti e due i modelli', () => {
@@ -181,4 +180,20 @@ test('fumo e fuoco: con un sospetto aperto servono tutti e due i modelli', () =>
   const st = scorri([[0, f], [0.5, f]]).st;                                                 // allarme aperto dai faretti
   const r = valuta(st, accordo(f, n), CFG_BASE, T0 + M);
   assert.equal(r.st.pericolo, 0); assert.equal(r.avvisi.length, 0);
+});
+
+test('lampada nota: si impara, chiude il falso allarme e non tocca la persona a terra', () => {
+  const luci = '0'.repeat(70) + '00ff00'; const altra = '1'.repeat(76);
+  assert.equal(accese(luci), true); assert.equal(accese('0'.repeat(76)), false); assert.equal(accese('zz'), false); assert.equal(accese(undefined), false);
+  const fuoco = scorri([[0, { incendio: 'si' }], [0.5, { incendio: 'si' }]]).st;
+  const st = lampada(fuoco, luci);
+  assert.deepEqual(st.lampade, [luci]); assert.equal(st.pericolo, 0); assert.equal(st.pericoloOk, false);
+  assert.deepEqual(lampada(lampada(st, altra), luci).lampade, [altra, luci]);              // niente doppioni
+  assert.equal(['a', 'b', 'c', 'd', 'e'].reduce((s, x) => lampada(s, x.repeat(76)), {}).lampade.length, 4);
+  const terra = scorri([[0, { persone: 1, terra: 'si' }]]).st;
+  assert.ok(lampada(terra, luci).pericolo);
+  const f = vista({ incendio: 'si' });
+  assert.equal(accordo(vista(), f, 1).incendio, 'si'); assert.equal(accordo(f, vista(), 1).incendio, 'si'); assert.equal(accordo(vista(), vista(), 1).incendio, 'no');
+  assert.match(domanda('', 1), /macchia grigia/); assert.doesNotMatch(domanda(''), /macchia grigia/);
+  assert.match(domanda(''), /fiamme gialle, arancioni o rosse/);
 });

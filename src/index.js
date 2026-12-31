@@ -529,7 +529,7 @@ export class Relay extends DurableObject {
     const giorno = new Date(ora).toISOString().slice(0, 10);
     return { ora, online: this.vive().length > 0, cfg, eventi: eventi.slice(inizio, inizio + PAGINA), da: inizio, quanti: eventi.length, perPagina: PAGINA, riassunto: cucina.riassunto(st, cfg, ora),
       visto: st.v || null, ts: st.ts || 0, persona: st.persona || 0, dentro: st.dentro || 0, presenza: cucina.presenza(st, ora),
-      pausaFino: st.pausaFino > ora ? st.pausaFino : 0, oggi: st.giorno === giorno ? st.oggi : 0,
+      pausaFino: st.pausaFino > ora ? st.pausaFino : 0, sospetto: st.pericolo ? st.tipo : '', luci: !!st.luci, lampade: (st.lampade || []).length, oggi: st.giorno === giorno ? st.oggi : 0,
       imgts: (await this.ctx.storage.get('imgts')) || 0, ver: st.ver || 0, archivio: await this.archivioConti() };
   }
 
@@ -622,7 +622,7 @@ export class Relay extends DurableObject {
     const ora = Date.now();
     const giorno = new Date(ora).toISOString().slice(0, 10);
     const oggi = st.giorno === giorno ? st.oggi : 0;
-    return JSON.stringify({ t: 'c', c: 'cucina', v: { sempre: cucina.sempre(st), risparmia: oggi >= cfg.massimo || cucina.soloFissi(st),
+    return JSON.stringify({ t: 'c', c: 'cucina', v: { sempre: cucina.sempre(st), risparmia: oggi >= cfg.massimo || cucina.soloFissi(st), lampade: st.lampade || [],
       pausa: Math.max(0, Math.ceil(((st.pausaFino || 0) - ora) / 1000)), ...extra } });
   }
 
@@ -642,7 +642,7 @@ export class Relay extends DurableObject {
     else this.cucinaManda(d.st, d.cfg);
   }
 
-  async cucinaGuarda(ws) {
+  async cucinaGuarda(ws, { luci, coperta } = {}) {
     const inizio = Date.now();
     const rispondi = (st, cfg, extra) => { try { ws.send(this.cucinaOrdini(st, cfg, extra)); } catch (e) { /* */ } };
     let d = await this.cucinaLeggi();
@@ -656,10 +656,10 @@ export class Relay extends DurableObject {
     if (!this.env.AI) errore = 'Workers AI non è collegato al Worker';
     else if (!img || inizio - ts > 20000) errore = 'la foto non è arrivata';
     else {
-      const chiedi = (modelli) => this.chiediVisione(img, modelli, cucina.domanda(d.cfg.luogo), cucina.leggi, 400);
+      const chiedi = (modelli) => this.chiediVisione(img, modelli, cucina.domanda(d.cfg.luogo, coperta), cucina.leggi, 400);
       if (d.st.pericolo) {               // per confermare un pericolo servono due pareri
         const [a, b] = await Promise.all([chiedi([cucina.SCOUT]), chiedi([cucina.GEMMA])]);
-        v = cucina.accordo(a.v, b.v);
+        v = cucina.accordo(a.v, b.v, coperta);
         errore = v ? '' : a.errore || b.errore;
         pareri = [a, b].map((x) => (x.v ? x.v.incendio + '/' + x.v.fumo : 'errore')).join(' ');
       } else ({ v, errore } = await chiedi([cucina.GEMMA, cucina.SCOUT]));
@@ -671,9 +671,10 @@ export class Relay extends DurableObject {
     const giorno = new Date(ora).toISOString().slice(0, 10);
     r.st.oggi = (r.st.giorno === giorno ? r.st.oggi || 0 : 0) + 1;
     r.st.giorno = giorno;
+    r.st.luci = cucina.accese(luci) ? luci : '';
     if (v) await this.archivioSalva(img, ts, v.scena, r.avvisi.length || r.st.pericolo || v.insolito, v.persone, d.cfg);
     // per capire se funziona: solo numeri, non la descrizione di quello che si vede
-    console.log(JSON.stringify({ ev: 'vista', persone: v ? v.persone : null, terra: v?.terra, fumo: v?.fumo, incendio: v?.incendio, pareri, allarme: r.st.pericoloOk ? r.st.tipo : r.st.pericolo ? 'forse ' + r.st.tipo : undefined, visibile: v?.visibile, ms: ora - inizio, oggi: r.st.oggi, errore: v ? undefined : errore }));
+    console.log(JSON.stringify({ ev: 'vista', persone: v ? v.persone : null, terra: v?.terra, fumo: v?.fumo, incendio: v?.incendio, pareri, coperta: coperta ? 1 : undefined, allarme: r.st.pericoloOk ? r.st.tipo : r.st.pericolo ? 'forse ' + r.st.tipo : undefined, visibile: v?.visibile, ms: ora - inizio, oggi: r.st.oggi, errore: v ? undefined : errore }));
     await this.cucinaScrivi({ ...d, st: r.st }, r.eventi);
     rispondi(r.st, d.cfg, { fatto: true, guarda: !!r.conferma, ...(v ? { persone: v.persone } : { errore }) });
     for (const a of r.avvisi) await this.notifica(a.titolo, a.testo, true, v ? 'ultima' : false);
@@ -704,6 +705,11 @@ export class Relay extends DurableObject {
       else this.archivioTogli(conti, this.archivioSql('SELECT ts, imp, byte FROM foto WHERE ts = ?', Number(v) || 0));
       await this.ctx.storage.put('fotoConti', conti);
       return json(await this.cucinaStato());
+    } else if (azione === 'lampada') {               // «e' solo una luce»: copre la macchia dell'ultima foto; v: 0 = dimentica tutte
+      if (v === 0) await this.cucinaScrivi({ ...d, st: { ...d.st, lampade: [] } }, ['Luci imparate: dimenticate']);
+      else if ((d.st.ver || 0) < 14) return json({ error: 'Serve la versione nuova del programma: reinstallalo dalla sezione «Scheda»' }, 409);
+      else if (!d.st.luci || ora - d.st.ts > 5 * 60000) return json({ error: 'Nell’ultima foto non c’è una luce forte: accendila, premi «Guarda adesso» e riprova' }, 409);
+      else await this.cucinaScrivi({ ...d, st: cucina.lampada(d.st, d.st.luci) }, ['Luce imparata: da ora non fa scattare l’allarme']);
     } else if (azione === 'pausa') {
       const min = Math.max(0, Math.min(720, Math.round(Number(v) || 0)));
       const st = cucina.pausa(d.st, min ? ora + min * 60000 : 0, ora);
@@ -775,7 +781,7 @@ export class Relay extends DurableObject {
       if (msg.includes('"vedi"')) {               // la scheda chiede di guardare la foto appena mandata
         let m = {};
         try { m = JSON.parse(msg); } catch (e) { /* */ }
-        if (m.t === 'vedi') { this.ctx.waitUntil(m.modo === 'cucina' ? this.cucinaGuarda(ws) : this.visione(ws)); return; }
+        if (m.t === 'vedi') { this.ctx.waitUntil(m.modo === 'cucina' ? this.cucinaGuarda(ws, m) : this.visione(ws)); return; }
       }
       if (msg.includes('"cucina"')) {             // «Occhio» si presenta
         let m = {};
