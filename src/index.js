@@ -668,7 +668,7 @@ export class Relay extends DurableObject {
     r.st.giorno = giorno;
     if (v) await this.archivioSalva(img, ts, v.scena, r.avvisi.length || r.st.pericolo || v.insolito, v.persone, d.cfg);
     // per capire se funziona: solo numeri, non la descrizione di quello che si vede
-    console.log(JSON.stringify({ ev: 'vista', persone: v ? v.persone : null, terra: v?.terra, visibile: v?.visibile, ms: ora - inizio, oggi: r.st.oggi, errore: v ? undefined : errore }));
+    console.log(JSON.stringify({ ev: 'vista', persone: v ? v.persone : null, terra: v?.terra, fumo: v?.fumo, incendio: v?.incendio, allarme: r.st.pericoloOk ? r.st.tipo : r.st.pericolo ? 'forse ' + r.st.tipo : undefined, visibile: v?.visibile, ms: ora - inizio, oggi: r.st.oggi, errore: v ? undefined : errore }));
     await this.cucinaScrivi({ ...d, st: r.st }, r.eventi);
     rispondi(r.st, d.cfg, { fatto: true, guarda: !!r.conferma, ...(v ? { persone: v.persone } : { errore }) });
     for (const a of r.avvisi) await this.notifica(a.titolo, a.testo, true, v ? 'ultima' : false);

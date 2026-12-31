@@ -165,3 +165,8 @@ test('con qualcuno gia’ visto bastano i controlli fissi, negli altri casi no',
   assert.equal(soloFissi(pausa(scorri([[0, uno]]).st, T0 + 30 * M, T0 + M)), false);
   assert.equal(soloFissi({}), false);
 });
+
+test('la domanda dice che le luci accese non sono un incendio', () => {
+  assert.match(domanda('Cucina'), /luci accese NON sono un incendio: faretti e lampade/);
+  assert.match(domanda('Cucina'), /incendio: "si" solo se si vedono fiamme vere/);
+});
