@@ -168,21 +168,21 @@ async function telegramWebhook(req, env) {
   if (cmd === '/start' && arg && /^[0-9a-f]{8,64}-[0-9a-f]{16}$/.test(arg)) {
     const [dev, codice] = arg.split('-');
     const r = await (await interna(env.RELAY.get(env.RELAY.idFromName(dev)), '/tg/unisci', { codice, chat, nome })).json();
-    if (r.ok) await interna(tgIndice(env), '/tg/indice', { chat, dev });
+    if (r.ok) await interna(tgIndice(env), '/tg/indice', { chat, aggiungi: dev });
     await rispondi(r.ok ? `Ciao ${nome}! Da adesso ricevi qui gli allarmi della scheda «${r.scheda}».\n/foto  una foto adesso\n/stato  come va\n/stop  non ricevere più gli allarmi`
       : 'Link di invito non valido o scaduto: chiedine uno nuovo.');
     return new Response('ok');
   }
-  const { dev } = await (await interna(tgIndice(env), '/tg/indice', { chat })).json();
-  if (!dev) { await rispondi('Per ricevere gli allarmi apri il link di invito che ti hanno mandato.'); return new Response('ok'); }
-  const stub = env.RELAY.get(env.RELAY.idFromName(dev));
+  const { devs } = await (await interna(tgIndice(env), '/tg/indice', { chat })).json();
+  if (!devs.length) { await rispondi('Per ricevere gli allarmi apri il link di invito che ti hanno mandato.'); return new Response('ok'); }
+  const stubs = devs.map((d) => env.RELAY.get(env.RELAY.idFromName(d)));       // i comandi valgono per tutte le stanze
   if (cmd === '/stop') {
-    await interna(stub, '/tg/esci', { chat });
-    await interna(tgIndice(env), '/tg/indice', { chat, dev: null });
+    for (const stub of stubs) await interna(stub, '/tg/esci', { chat });
+    await interna(tgIndice(env), '/tg/indice', { chat, via: true });
     await rispondi('Fatto: non riceverai più gli allarmi. Per ricominciare riapri il link di invito.');
   } else if (cmd === '/foto' || cmd === '/stato') {
-    const r = await (await interna(stub, '/tg/comando', { chat, cmd })).json();
-    if (r.text) await rispondi(r.text);
+    const r = await Promise.all(stubs.map(async (stub) => (await interna(stub, '/tg/comando', { chat, cmd })).json()));
+    await rispondi(r.map((x) => (r.length > 1 ? x.luogo + ': ' : '') + x.text).join('\n\n'));
   } else {
     await rispondi('Comandi: /foto  una foto adesso · /stato  come va · /stop  non ricevere più gli allarmi');
   }
@@ -278,6 +278,16 @@ export class Relay extends DurableObject {
       await this.ctx.storage.put('tginvito', { codice, scade: Date.now() + 7 * 86400000 });
       return json({ link: `https://t.me/${me.result.username}?start=${url.searchParams.get('dev')}-${codice}`, bot: me.result.username, persone: await this.tgChats() });
     }
+    // stanza nuova: gli avvisi vanno alle stesse persone di un'altra scheda, di cui si deve conoscere la chiave
+    if (url.pathname === '/api/tg/copia' && req.method === 'POST') {
+      const da = await req.json().catch(() => ({}));
+      if (!HEX.test(da.dev || '') || !HEX.test(da.key || '')) return json({ error: 'codice non valido' }, 400);
+      const altre = (await (await interna(this.env.RELAY.get(this.env.RELAY.idFromName(da.dev)), '/tg/elenco', { h: await sha256(da.key) })).json()).persone;
+      const persone = [...(await this.tgChats()), ...altre].filter((p, i, t) => t.findIndex((x) => x.chat === p.chat) === i).slice(0, 10);
+      await this.ctx.storage.put('tgchats', persone);
+      for (const p of altre) await interna(tgIndice(this.env), '/tg/indice', { chat: p.chat, aggiungi: url.searchParams.get('dev') });
+      return json({ persone });
+    }
     if (url.pathname === '/api/tg/persone') return json({ configurato: !!this.env.TG_TOKEN, persone: await this.tgChats() });
     if (url.pathname === '/api/tg/rimuovi' && req.method === 'POST') {
       const { chat } = await req.json().catch(() => ({}));
@@ -368,9 +378,15 @@ export class Relay extends DurableObject {
 
   // richieste interne: dal webhook di Telegram (mai da Internet direttamente)
   async interna(path, d) {
-    if (path === '/tg/indice') {           // solo nell'oggetto «__telegram__»: chat -> scheda
-      if ('dev' in d) { if (d.dev) await this.ctx.storage.put('c' + d.chat, d.dev); else await this.ctx.storage.delete('c' + d.chat); return json({ ok: true }); }
-      return json({ dev: (await this.ctx.storage.get('c' + d.chat)) || null });
+    if (path === '/tg/indice') {           // solo nell'oggetto «__telegram__»: chat -> schede
+      const k = 'c' + d.chat;
+      let devs = [(await this.ctx.storage.get(k)) || []].flat();       // prima era una scheda sola, scritta come testo
+      if (d.aggiungi) await this.ctx.storage.put(k, devs = [...devs.filter((x) => x !== d.aggiungi), d.aggiungi].slice(-10));
+      if (d.via) { await this.ctx.storage.delete(k); devs = []; }
+      return json({ devs });
+    }
+    if (path === '/tg/elenco') {           // chi riceve gli avvisi, solo per chi conosce la chiave di questa scheda
+      return json({ persone: d.h && d.h === await this.ctx.storage.get('key') ? await this.tgChats() : [] });
     }
     if (path === '/tg/unisci') {
       const inv = await this.ctx.storage.get('tginvito');
@@ -385,18 +401,20 @@ export class Relay extends DurableObject {
       return json({ ok: true });
     }
     if (path === '/tg/comando') {
-      if (!(await this.tgChats()).some((p) => p.chat === d.chat)) return json({ text: 'Non sei più nell’elenco: chiedi un nuovo invito.' });
+      const luogo = await this.luogo();
+      const rispondi = (text) => json({ luogo, text });
+      if (!(await this.tgChats()).some((p) => p.chat === d.chat)) return rispondi('Non sei più nell’elenco: chiedi un nuovo invito.');
       const online = this.vive().length > 0;
       if (d.cmd === '/stato') {
         const r = await this.ctx.storage.get('riepilogo');
-        return json({ text: (online ? 'Scheda collegata.' : 'ATTENZIONE: la scheda non è collegata a Internet.') + (r ? '\n' + r : '') });
+        return rispondi((online ? 'Scheda collegata.' : 'ATTENZIONE: la scheda non è collegata a Internet.') + (r ? '\n' + r : ''));
       }
-      if (!online) return json({ text: 'La scheda non è collegata a Internet: niente foto adesso.' });
+      if (!online) return rispondi('La scheda non è collegata a Internet: niente foto adesso.');
       const pausa = ((await this.ctx.storage.get('cucina')) || {}).pausaFino || 0;
-      if (pausa > Date.now()) return json({ text: 'La telecamera è in pausa fino alle ' + oraItalia(pausa) + '.' });
-      await this.ctx.storage.put('tgfoto', { chats: [d.chat], caption: 'Foto di adesso', ts: Date.now() });
+      if (pausa > Date.now()) return rispondi('La telecamera è in pausa fino alle ' + oraItalia(pausa) + '.');
+      await this.ctx.storage.put('tgfoto', { chats: [d.chat], caption: luogo + ': foto di adesso', ts: Date.now() });
       for (const b of this.boards()) { try { b.send('{"t":"c","c":"foto","v":1}'); } catch (e) { /* */ } }
-      return json({ text: 'Scatto la foto…' });
+      return rispondi('Scatto la foto…');
     }
     return json({ error: 'non trovato' }, 404);
   }
@@ -748,7 +766,7 @@ export class Relay extends DurableObject {
       try { m = JSON.parse(riga); } catch (e) { continue; }
       if (m.t === 'info') console.log(JSON.stringify({ ev: 'scheda_info', ver: m.ver, app: m.id, mem: m.mem, rssi: m.rssi, diario: m.netlog }));
       else if (m.t === 'netlog') console.log(JSON.stringify({ ev: 'scheda_diario', v: m.v }));
-      else if (m.t === 'log' && /^(Video|Invio|Foto non|Analisi non|Errore)/.test(String(m.m ?? m.v ?? ''))) console.log(JSON.stringify({ ev: 'scheda_log', v: String(m.m ?? m.v).slice(0, 300) }));
+      else if (m.t === 'log' && /^(Sensore|Video|Invio|Foto non|Analisi non|Errore)/.test(String(m.m ?? m.v ?? ''))) console.log(JSON.stringify({ ev: 'scheda_log', v: String(m.m ?? m.v).slice(0, 300) }));
     }
   }
 
